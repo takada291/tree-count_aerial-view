@@ -4,10 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>樹頂検知</title>
+    <link rel="icon" href="./icon-512.png">
 
-    <!-- ★ ONNX Runtime Web 読み込み -->
-    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
-
+    <!-- GA4 -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-WXBP6CPKLP"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
@@ -15,48 +14,229 @@
       gtag('js', new Date());
       gtag('config', 'G-WXBP6CPKLP');
     </script>
-    
+
+    <!-- 同梱ローカルライブラリ（外部CDN非依存 / MIT License） -->
+    <script src="./lib/ort.webgpu.min.js"></script>
+
     <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 10px; background: #e8f5e9; color: #333; margin: 0; padding-bottom: 40px; }
-        .card { background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin-bottom: 15px; }
-        .header-area { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2e7d32; margin-bottom: 10px; padding-bottom: 5px; }
-        h2 { margin: 0; font-size: 1.1em; color: #1b5e20; }
-        
-        .btn { padding: 10px 15px; border: none; border-radius: 6px; font-weight: bold; font-size: 0.95rem; cursor: pointer; text-align: center; width: 100%; margin-bottom: 10px; box-sizing: border-box;}
+        * { box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", sans-serif;
+            padding: 10px;
+            background: #e8f5e9;
+            color: #333;
+            margin: 0;
+            padding-bottom: 40px;
+        }
+        .card {
+            background: white;
+            padding: 15px;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            margin-bottom: 14px;
+        }
+        .header-area {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            border-bottom: 2px solid #2e7d32;
+            margin-bottom: 8px;
+            padding-bottom: 6px;
+        }
+        h2 { margin: 0; font-size: 1.15em; color: #1b5e20; }
+        .ver-badge {
+            font-size: 0.72em;
+            background: #e8f5e9;
+            color: #1b5e20;
+            padding: 2px 8px;
+            border-radius: 12px;
+            margin-left: 6px;
+            vertical-align: middle;
+        }
+        .engine-badge {
+            font-size: 0.78rem;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-weight: bold;
+            background: #e3f2fd;
+            color: #0d47a1;
+            border: 1px solid #90caf9;
+            white-space: nowrap;
+        }
+        .engine-badge.gpu-on {
+            background: #fff3e0;
+            color: #e65100;
+            border-color: #ffb74d;
+        }
+        .engine-badge.wasm-on {
+            background: #e8f5e9;
+            color: #2e7d32;
+            border-color: #a5d6a7;
+        }
+
+        .status-line {
+            font-size: 0.9em;
+            color: #1565c0;
+            font-weight: bold;
+            line-height: 1.45;
+        }
+        .progress-track {
+            width: 100%;
+            height: 7px;
+            background: #e0e0e0;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 8px;
+            display: none;
+        }
+        .progress-fill {
+            height: 100%;
+            width: 0%;
+            background: #2e7d32;
+            transition: width 0.12s linear;
+        }
+
+        .btn {
+            padding: 10px 14px;
+            border: none;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 0.94rem;
+            cursor: pointer;
+            text-align: center;
+            width: 100%;
+            margin-bottom: 10px;
+            transition: opacity 0.15s;
+        }
+        .btn:hover:not(:disabled) { opacity: 0.92; }
         .btn-primary { background: #1565c0; color: white; }
         .btn-success { background: #2e7d32; color: white; }
         .btn-warning { background: #f57f17; color: white; }
         .btn-secondary { background: #6c757d; color: white; }
         .btn-teal { background: #00897b; color: white; }
-        
+        .btn-purple { background: #6a1b9a; color: white; }
         .btn:disabled { background: #bdbdbd !important; cursor: not-allowed; }
 
-        .controls { display: flex; gap: 10px; margin-bottom: 10px; }
-        .controls .btn { margin-bottom: 0; }
+        .controls { display: flex; gap: 8px; margin-bottom: 8px; }
+        .controls .btn { margin-bottom: 0; font-size: 0.88rem; padding: 9px 10px; }
 
-        .input-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-        .input-row label { font-weight: bold; font-size: 0.9em; color: #1b5e20; width: 35%; }
-        .input-row select { width: 63%; padding: 8px; border: 1px solid #81c784; border-radius: 4px; font-size: 0.95rem; background: white; }
+        .input-group { margin-bottom: 10px; }
+        .input-group label {
+            display: block;
+            font-weight: bold;
+            font-size: 0.85em;
+            color: #1b5e20;
+            margin-bottom: 4px;
+        }
+        .input-group select {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #81c784;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            background: white;
+        }
+        .mode-hint {
+            font-size: 0.76rem;
+            color: #546e7a;
+            margin-top: 4px;
+            line-height: 1.4;
+        }
 
-        #canvas-container { position: relative; width: 100%; background: #000; border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center; min-height: 250px;}
-        canvas { max-width: 100%; max-height: 75vh; height: auto; touch-action: none; display: block; }
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            background: #000;
+            border-radius: 8px;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 260px;
+        }
+        canvas {
+            max-width: 100%;
+            max-height: 76vh;
+            height: auto;
+            touch-action: none;
+            display: block;
+        }
 
-        .summary-box { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; background: #f1f8e9; padding: 10px; border-radius: 8px; font-weight: bold; font-size: 1.1em; color: #1b5e20; }
-        .stat { display: flex; justify-content: space-between; padding: 5px 10px; background: white; border-radius: 6px; border: 1px solid #c5e1a5;}
+        .summary-box {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            background: #f1f8e9;
+            padding: 10px;
+            border-radius: 8px;
+            font-weight: bold;
+            font-size: 1.05em;
+            color: #1b5e20;
+        }
+        .stat {
+            display: flex;
+            justify-content: space-between;
+            padding: 6px 10px;
+            background: white;
+            border-radius: 6px;
+            border: 1px solid #c5e1a5;
+        }
         .stat-s { color: #2e7d32; }
         .stat-r { color: #c62828; }
         .stat-w { color: #616161; }
-        .stat-total { color: #1565c0; grid-column: span 2; }
-        
-        .mode-text { font-size: 0.85em; color: #d32f2f; margin-bottom: 10px; font-weight: bold; text-align: center;}
+        .stat-total { color: #1565c0; grid-column: span 2; font-size: 1.08em; }
 
-        .main-layout { display: flex; flex-direction: column; gap: 15px; }
-        @media (min-width: 900px) {
+        .mode-text {
+            font-size: 0.85em;
+            color: #d32f2f;
+            margin-bottom: 8px;
+            font-weight: bold;
+            text-align: center;
+        }
+
+        /* 比較履歴テーブル */
+        .history-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.78rem;
+            margin-top: 6px;
+        }
+        .history-table th, .history-table td {
+            border-bottom: 1px solid #e0e0e0;
+            padding: 5px 4px;
+            text-align: right;
+        }
+        .history-table th:first-child, .history-table td:first-child {
+            text-align: left;
+        }
+        .history-table th {
+            background: #f1f8e9;
+            color: #1b5e20;
+            font-weight: bold;
+        }
+        .history-empty {
+            font-size: 0.8rem;
+            color: #78909c;
+            margin: 4px 0 0;
+        }
+
+        .footer-note {
+            text-align: center;
+            font-size: 0.74rem;
+            color: #607d8b;
+            margin-top: 12px;
+            line-height: 1.5;
+        }
+
+        .main-layout { display: flex; flex-direction: column; gap: 14px; }
+        @media (min-width: 920px) {
             .main-layout { flex-direction: row; align-items: flex-start; }
             .left-panel { flex: 1; min-width: 0; }
-            .right-panel { flex: 0 0 350px; display: flex; flex-direction: column; gap: 15px; }
+            .right-panel { flex: 0 0 370px; display: flex; flex-direction: column; gap: 14px; }
             .right-panel .card { margin-bottom: 0; }
-            #canvas-container { min-height: 500px; }
+            #canvas-container { min-height: 520px; }
         }
     </style>
 </head>
@@ -64,9 +244,13 @@
 
 <div class="card">
     <div class="header-area">
-        <h2>🌲 樹頂検知アプリ V2.8 <span style="font-size:0.75em; color:#666;">(6回推論版)</span></h2>
+        <h2>🌲 樹頂検知アプリ <span class="ver-badge">YOLOX-S V3.0</span></h2>
+        <span id="backendBadge" class="engine-badge">エンジン待機中</span>
     </div>
-    <div id="statusMsg" style="font-size:0.9em; margin-bottom: 5px; color: #1565c0; font-weight: bold;">写真を選択して検知ボタンを押してください</div>
+    <div id="statusMsg" class="status-line">写真を選択して検知ボタンを押してください（完全ローカル動作・WebGPU高速化対応）</div>
+    <div id="progressTrack" class="progress-track">
+        <div id="progressFill" class="progress-fill"></div>
+    </div>
 </div>
 
 <div class="main-layout">
@@ -82,22 +266,35 @@
     <div class="right-panel">
         <div class="card">
             <label class="btn btn-secondary" style="display:block;">
-                📸 写真を選択
+                📸 空撮写真を選択
                 <input type="file" id="imageInput" accept="image/*" style="display:none;" onchange="loadImage(event)">
             </label>
 
-            <button class="btn btn-teal" id="btnLoadModel" onclick="loadOnnxModel()">📥 認識モデル読込</button>
+            <button class="btn btn-teal" id="btnLoadModel" onclick="handleLoadModelClick()">📥 認識モデル事前読込</button>
 
-            <div class="input-row">
-                <label>🎯 検出感度</label>
-                <select id="rfThresholdSelect">
-                    <option value="0.25">甘め・多め (25%以上)</option>
-                    <option value="0.40" selected>標準バランス (40%以上)</option>
-                    <option value="0.60">厳しめ・確実 (60%以上)</option>
+            <div class="input-group">
+                <label for="inferModeSelect">🧩 推論モード（分割・バースト比較）</label>
+                <select id="inferModeSelect" onchange="updateModeHint()">
+                    <option value="single">標準（全体1回）</option>
+                    <option value="burst6">6回バースト（全体：反転＋明暗）</option>
+                    <option value="tile2x2" selected>2×2 分割タイル（全体＋4分割＝計5回・推奨）</option>
+                    <option value="tile2x2_flip">2×2 分割＋反転バースト（計10回・高精度）</option>
+                    <option value="tile3x3">3×3 超高精細タイル（全体＋9分割＝計10回）</option>
+                </select>
+                <div id="modeHint" class="mode-hint">画像を重なり20%で2×2分割して拡大推論し、遠景の小さな樹頂まで拾い上げます。</div>
+            </div>
+
+            <div class="input-group">
+                <label for="thresholdSelect">🎯 検出感度（信頼度しきい値）</label>
+                <select id="thresholdSelect">
+                    <option value="0.15">激甘・限界探索 (15%以上)</option>
+                    <option value="0.25" selected>甘め・標準推奨 (25%以上)</option>
+                    <option value="0.35">バランス重視 (35%以上)</option>
+                    <option value="0.50">厳しめ・確実のみ (50%以上)</option>
                 </select>
             </div>
 
-            <button id="btnDetect" class="btn btn-success" style="margin-bottom:0;" onclick="runDetection()" disabled>⚡ 内蔵AI検知スタート (6回推論)</button>
+            <button id="btnDetect" class="btn btn-success" style="margin-bottom:0;" onclick="runDetection()" disabled>⚡ 内蔵AI検知スタート</button>
         </div>
 
         <div class="card">
@@ -105,10 +302,11 @@
                 <button id="btnMode" class="btn btn-warning" onclick="toggleMode()">⬡ 多角形モード: OFF</button>
                 <button class="btn btn-secondary" onclick="resetSelection()">🔄 範囲リセット</button>
             </div>
+            <button id="btnSaveImg" class="btn btn-purple" style="margin-bottom:0;" onclick="saveAnnotatedImage()" disabled>💾 枠付き画像を保存</button>
         </div>
 
         <div class="card">
-            <h3 style="margin-top:0; font-size: 1rem; color:#1b5e20;">📊 検知結果</h3>
+            <h3 style="margin-top:0; margin-bottom:8px; font-size: 1rem; color:#1b5e20;">📊 検知結果</h3>
             <div class="summary-box">
                 <div class="stat stat-s"><span>スギ (s):</span> <span id="countS">0</span></div>
                 <div class="stat stat-r"><span>赤枯 (r):</span> <span id="countR">0</span></div>
@@ -116,428 +314,763 @@
                 <div class="stat stat-total"><span>合計:</span> <span id="countTotal">0</span></div>
             </div>
         </div>
+
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h3 style="margin:0; font-size: 0.95rem; color:#1b5e20;">📈 同一写真のモード比較履歴</h3>
+                <button onclick="clearHistory()" style="border:none; background:#eceff1; color:#455a64; font-size:0.74rem; padding:3px 8px; border-radius:4px; cursor:pointer;">クリア</button>
+            </div>
+            <div id="historyArea">
+                <p class="history-empty">推論を実行すると、モード別の本数・処理時間がここに並びます。</p>
+            </div>
+        </div>
     </div>
 </div>
 
+<div class="footer-note">
+    ONNX Runtime Web (MIT) / YOLOX-S Custom Treetop Model (Apache-2.0)<br>
+    ※ 外部CDN非依存・完全ローカル動作。すべての解析処理はお使いのブラウザ内で完結します。
+</div>
+
 <script>
-    // ==========================================
-    // ★ ONNX 内蔵AIモデル設定（上限5000本）
-    // ==========================================
-    const MODEL_PATHS = ["./weights.onnx", "./model.onnx"]; // リポジトリ内の .onnx ファイル名候補
-    const INPUT_SIZE = 640;             // 学習時の入力サイズ (640x640 Stretch)
-    const NMS_IOU_THRESHOLD = 0.50;     // 単回推論内の重複排除基準
-    const TTA_MERGE_THRESHOLD = 0.45;   // 6回推論(TTA)統合時の重複排除基準
-    const MAX_OBJECTS_LIMIT = 5000;     // カウント上限5000本
+    // ============================================================
+    // ★ モデル・ランタイム設定（完全ローカル・2分割自動結合）
+    // ============================================================
+    const MODEL_VERSION = '20261218'; // 今後ONNXを追加学習で更新したらここを変更
 
-    // GitHub Pages（COOP/COEPなし環境）でも安定動作させるためのWASM設定
-    if (typeof ort !== "undefined") {
-        ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-        ort.env.wasm.numThreads = 1;
-    }
-    // ==========================================
+    const ONNX_MODEL_PARTS = [
+        './yolox_s_treetop.onnx.part1',
+        './yolox_s_treetop.onnx.part2'
+    ];
+    const CLASSES_JSON_URL = './treetop_classes.json';
+    const WASM_RUNTIME_PARTS = [
+        './lib/ort-wasm-simd-threaded.asyncify.wasm.part1',
+        './lib/ort-wasm-simd-threaded.asyncify.wasm.part2'
+    ];
+    const LOCAL_WASM_MJS_URL = new URL('./lib/ort-wasm-simd-threaded.asyncify.mjs', window.location.href).href;
 
-    let imgElement = new Image();
+    const MODEL_INPUT_SIZE = 640;
+    const SINGLE_NMS_IOU = 0.50;      // 1回推論内の重複排除基準
+    const MERGE_IOU_THRESHOLD = 0.45; // タイル/バースト統合時のIoU重複排除基準
+    const MERGE_IOS_THRESHOLD = 0.72; // タイル境界の半切れ枠を抑える包含率基準
+    const CROSS_CLASS_IOU = 0.65;     // 同一木の異クラス重複（例: sとwの二重計上）防止
+    const TILE_OVERLAP_RATIO = 0.20;  // タイル分割の重なり率（20%）
+    const MAX_OBJECTS_LIMIT = 5000;   // カウント上限5,000本
+    // ============================================================
+
     let ortSession = null;
-    let classNamesMap = null;
+    let cachedModelBytes = null;
+    let cachedWasmBlobUrl = null;
+    let classNames = ['h', 'r', 's', 'w']; // treetop_classes.json から自動読込
+    let forceWasmFallback = false;
+    let activeBackend = null; // 'webgpu' | 'wasm' | null
+    let fallbackReason = '';
+
+    let prepCanvas = null;
+    let imgElement = new Image();
+    let currentFilename = 'treetop';
     let predictionsData = [];
-    
+    let compareHistory = [];
+    let isBusy = false;
+
     const canvas = document.getElementById('viewCanvas');
     const ctx = canvas.getContext('2d');
-    
     const btnDetect = document.getElementById('btnDetect');
+    const btnLoadModel = document.getElementById('btnLoadModel');
     const btnMode = document.getElementById('btnMode');
+    const btnSaveImg = document.getElementById('btnSaveImg');
     const statusMsg = document.getElementById('statusMsg');
-    
+    const backendBadge = document.getElementById('backendBadge');
+    const progressTrack = document.getElementById('progressTrack');
+    const progressFill = document.getElementById('progressFill');
+
     let isSelectionMode = false;
     let polygonPoints = [];
     let mousePos = null;
     let isPolygonClosed = false;
 
+    const MODE_DESCRIPTIONS = {
+        single: '全体画像を1回だけ推論します。処理最速で比較の基準になります。',
+        burst6: '全体画像に反転・明(130%)・暗(70%)の6パターンを適用します（従来V2.8方式）。',
+        tile2x2: '画像を重なり20%で2×2分割して拡大推論し、遠景の小さな樹頂まで拾い上げます。',
+        tile2x2_flip: '全体＋2×2分割のすべてに左右反転も加えて計10回推論する高精度モードです。',
+        tile3x3: '画像を重なり20%で3×3（9分割）＋全体で計10回推論。高高度の広域空撮に最適です。'
+    };
+
+    const MODE_SHORT_LABELS = {
+        single: '標準(1回)',
+        burst6: '6回バースト',
+        tile2x2: '2×2分割(5回)',
+        tile2x2_flip: '2×2+反転(10回)',
+        tile3x3: '3×3分割(10回)'
+    };
+
+    function updateModeHint() {
+        const mode = document.getElementById('inferModeSelect').value;
+        document.getElementById('modeHint').textContent = MODE_DESCRIPTIONS[mode] || '';
+    }
+
+    function updateBackendBadge() {
+        if (activeBackend === 'webgpu') {
+            backendBadge.textContent = '⚡ WebGPU稼働中';
+            backendBadge.className = 'engine-badge gpu-on';
+            backendBadge.title = 'WebGPUで高速稼働中';
+        } else if (activeBackend === 'wasm') {
+            backendBadge.textContent = '🐢 WASM稼働中';
+            backendBadge.className = 'engine-badge wasm-on';
+            backendBadge.title = fallbackReason ? `WebGPU切替理由: ${fallbackReason}` : 'WASM稼働中';
+        } else {
+            backendBadge.textContent = 'エンジン待機中';
+            backendBadge.className = 'engine-badge';
+            backendBadge.title = '';
+        }
+    }
+
+    async function releaseCurrentSession() {
+        if (ortSession) {
+            try {
+                if (typeof ortSession.release === 'function') {
+                    await ortSession.release();
+                }
+            } catch (e) {
+                console.warn('Session release warn:', e);
+            }
+            ortSession = null;
+        }
+        activeBackend = null;
+        updateBackendBadge();
+        btnLoadModel.textContent = '📥 認識モデル事前読込';
+        btnLoadModel.disabled = false;
+    }
+
+    function yieldUI() {
+        return new Promise(r => setTimeout(r, 15));
+    }
+
+    // ============================================================
+    // 分割バイナリ結合（ONNXモデル ＆ asyncify WASMランタイム共通）
+    // ============================================================
+    async function fetchAndMergeParts(urls, label) {
+        const buffers = await Promise.all(urls.map(async (url) => {
+            const sep = url.includes('?') ? '&' : '?';
+            const res = await fetch(`${url}${sep}v=${MODEL_VERSION}`, { cache: 'no-store' });
+            if (!res.ok) {
+                throw new Error(`${label} (${url}) が見つかりません (HTTP ${res.status})`);
+            }
+            return await res.arrayBuffer();
+        }));
+        const totalLen = buffers.reduce((sum, b) => sum + b.byteLength, 0);
+        const merged = new Uint8Array(totalLen);
+        let offset = 0;
+        for (const buf of buffers) {
+            merged.set(new Uint8Array(buf), offset);
+            offset += buf.byteLength;
+        }
+        return merged;
+    }
+
+    async function ensureClassNames() {
+        try {
+            const res = await fetch(`${CLASSES_JSON_URL}?v=${MODEL_VERSION}`, { cache: 'no-store' });
+            if (res.ok) {
+                const json = await res.json();
+                if (Array.isArray(json.classes) && json.classes.length > 0) {
+                    classNames = json.classes.map(c => String(c).trim().toLowerCase());
+                }
+            }
+        } catch (e) {
+            console.warn('treetop_classes.json 読込スキップ（既定値を使用）:', e);
+        }
+    }
+
+    async function ensureWasmRuntimeUrl() {
+        if (cachedWasmBlobUrl) return cachedWasmBlobUrl;
+        const wasmBytes = await fetchAndMergeParts(WASM_RUNTIME_PARTS, 'WASMランタイム');
+        const blob = new Blob([wasmBytes], { type: 'application/wasm' });
+        cachedWasmBlobUrl = URL.createObjectURL(blob);
+        return cachedWasmBlobUrl;
+    }
+
+    async function ensureModelBytes() {
+        if (cachedModelBytes) return cachedModelBytes;
+        cachedModelBytes = await fetchAndMergeParts(ONNX_MODEL_PARTS, 'ONNXモデル');
+        return cachedModelBytes;
+    }
+
+    // ============================================================
+    // WebGPU優先試行 ＋ WASM自動フォールバック
+    // ============================================================
+    async function ensureOnnxSession() {
+        if (ortSession) return ortSession;
+        if (typeof ort === 'undefined') {
+            throw new Error('推論エンジン（./lib/ort.webgpu.min.js）が読み込まれていません。');
+        }
+
+        const [wasmBlobUrl, modelBytes] = await Promise.all([
+            ensureWasmRuntimeUrl(),
+            ensureModelBytes(),
+            ensureClassNames()
+        ]);
+
+        ort.env.wasm.wasmPaths = {
+            mjs: LOCAL_WASM_MJS_URL,
+            wasm: wasmBlobUrl
+        };
+        ort.env.wasm.numThreads = 1;
+        ort.env.wasm.simd = true;
+
+        fallbackReason = '';
+
+        // 1. WebGPU を明示的に試行
+        if (!forceWasmFallback) {
+            if (!('gpu' in navigator) || !navigator.gpu) {
+                fallbackReason = 'ブラウザが WebGPU 非対応';
+            } else {
+                try {
+                    const adapter = await navigator.gpu.requestAdapter();
+                    if (!adapter) {
+                        fallbackReason = 'GPUアダプタ未取得';
+                    } else {
+                        try {
+                            ortSession = await ort.InferenceSession.create(modelBytes.slice(), {
+                                executionProviders: ['webgpu'],
+                                graphOptimizationLevel: 'all'
+                            });
+                            activeBackend = 'webgpu';
+                            updateBackendBadge();
+                            btnLoadModel.textContent = '✅ モデル準備完了 (WebGPU)';
+                            btnLoadModel.style.background = '#388e3c';
+                            btnLoadModel.disabled = true;
+                            return ortSession;
+                        } catch (gpuErr) {
+                            console.warn('WebGPU session create failed, fallback to wasm:', gpuErr);
+                            fallbackReason = (gpuErr && gpuErr.message) ? gpuErr.message : String(gpuErr);
+                        }
+                    }
+                } catch (adapterErr) {
+                    console.warn('requestAdapter failed:', adapterErr);
+                    fallbackReason = (adapterErr && adapterErr.message) ? adapterErr.message : String(adapterErr);
+                }
+            }
+        }
+
+        // 2. WASM へ自動フォールバック
+        ortSession = await ort.InferenceSession.create(modelBytes.slice(), {
+            executionProviders: ['wasm'],
+            graphOptimizationLevel: 'all'
+        });
+        activeBackend = 'wasm';
+        updateBackendBadge();
+        btnLoadModel.textContent = '✅ モデル準備完了 (WASM)';
+        btnLoadModel.style.background = '#388e3c';
+        btnLoadModel.disabled = true;
+        return ortSession;
+    }
+
+    async function handleLoadModelClick() {
+        if (isBusy) return;
+        isBusy = true;
+        btnLoadModel.disabled = true;
+        btnLoadModel.textContent = '⏳ 結合・読込中...';
+        statusMsg.textContent = '分割ランタイムとYOLOX-Sモデルを結合・初期化しています...';
+        statusMsg.style.color = '#1565c0';
+        try {
+            const t0 = performance.now();
+            await ensureOnnxSession();
+            const sec = ((performance.now() - t0) / 1000).toFixed(2);
+            const label = activeBackend === 'webgpu' ? '⚡ WebGPU' : '🐢 WASM';
+            const reasonNote = (activeBackend === 'wasm' && fallbackReason) ? ` ※WebGPU切替理由: ${fallbackReason}` : '';
+            statusMsg.textContent = `✅ YOLOX-S 樹頂検知モデルの準備完了（${sec}秒 / ${label}）${reasonNote}`;
+            statusMsg.style.color = '#2e7d32';
+        } catch (err) {
+            console.error(err);
+            alert('モデル読込失敗: ' + err.message);
+            statusMsg.textContent = 'モデル読込エラー: ' + err.message;
+            statusMsg.style.color = '#d32f2f';
+            btnLoadModel.disabled = false;
+            btnLoadModel.textContent = '📥 認識モデル事前読込';
+        } finally {
+            isBusy = false;
+        }
+    }
+
+    // ============================================================
+    // 画像読込
+    // ============================================================
     function loadImage(event) {
         const file = event.target.files[0];
         if (!file) return;
 
-        const reader = new FileReader();
-        reader.onload = function(e) {
-            imgElement.onload = function() {
-                canvas.width = imgElement.width;
-                canvas.height = imgElement.height;
-                ctx.drawImage(imgElement, 0, 0);
-                predictionsData = [];
-                resetSelection();
-                updateCounts();
-                btnDetect.disabled = false;
-                
-                statusMsg.innerText = "「内蔵AI検知スタート」ボタンを押してください";
-                statusMsg.style.color = "#2e7d32";
-            };
-            imgElement.src = e.target.result;
+        currentFilename = file.name.replace(/\.[^.]+$/, '') || 'treetop';
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = function() {
+            URL.revokeObjectURL(url);
+            imgElement = img;
+            canvas.width = imgElement.width;
+            canvas.height = imgElement.height;
+            ctx.drawImage(imgElement, 0, 0);
+
+            predictionsData = [];
+            compareHistory = [];
+            renderHistory();
+            resetSelection();
+            updateCounts();
+
+            btnDetect.disabled = false;
+            btnSaveImg.disabled = true;
+            btnDetect.textContent = '⚡ 内蔵AI検知スタート';
+            statusMsg.textContent = `写真を読み込みました（${imgElement.width}×${imgElement.height}px）。モードを選んで検知ボタンを押してください。`;
+            statusMsg.style.color = '#2e7d32';
         };
-        reader.readAsDataURL(file);
+        img.onerror = function() {
+            URL.revokeObjectURL(url);
+            alert('画像の読み込みに失敗しました。JPG / PNG / WebP形式の画像を選択してください。');
+        };
+        img.src = url;
         event.target.value = '';
     }
 
-    // ONNXファイル内のメタデータ（Ultralyticsの names 辞書）からクラス名を自動抽出
-    function extractClassNamesFromOnnx(arrayBuffer) {
-        try {
-            const bytes = new Uint8Array(arrayBuffer);
-            const scanSize = Math.min(bytes.length, 65536);
-            const decoder = new TextDecoder('utf-8', { fatal: false });
-            const chunks = [
-                decoder.decode(bytes.subarray(bytes.length - scanSize)),
-                decoder.decode(bytes.subarray(0, scanSize))
-            ];
-
-            for (const text of chunks) {
-                const match = text.match(/names.{1,12}(\{\s*0\s*:\s*['"][^}]+?\})/);
-                if (match && match[1]) {
-                    const map = {};
-                    const pairRegex = /(\d+)\s*:\s*['"]([^'"]+)['"]/g;
-                    let m;
-                    while ((m = pairRegex.exec(match[1])) !== null) {
-                        map[parseInt(m[1], 10)] = m[2].trim().toLowerCase();
-                    }
-                    if (Object.keys(map).length > 0) {
-                        console.log("ONNXメタデータからクラス名を自動取得:", map);
-                        return map;
-                    }
-                }
-            }
-        } catch (e) {
-            console.warn("クラス名メタデータの解析をスキップ:", e);
+    // ============================================================
+    // YOLOX-S 前処理（BGR 0-255）・タイル分割・後処理
+    // ============================================================
+    function preprocessCropToTensor(img, crop, flip, brightness) {
+        if (!prepCanvas) {
+            prepCanvas = document.createElement('canvas');
+            prepCanvas.width = MODEL_INPUT_SIZE;
+            prepCanvas.height = MODEL_INPUT_SIZE;
         }
-        return null;
-    }
-
-    // クラス名取得のフォールバック（メタデータが無い場合はアルファベット順を使用）
-    function getClassName(classId, numClasses) {
-        if (classNamesMap && classNamesMap[classId] !== undefined) {
-            return classNamesMap[classId];
-        }
-        if (numClasses === 4) {
-            return ['h', 'r', 's', 'w'][classId] || String(classId);
-        }
-        if (numClasses === 3) {
-            return ['r', 's', 'w'][classId] || String(classId);
-        }
-        return ['s', 'r', 'w', 'h'][classId] || String(classId);
-    }
-
-    // リポジトリ内の ONNX モデルを読み込む
-    async function loadOnnxModel() {
-        if (ortSession) return;
-        const btn = document.getElementById('btnLoadModel');
-        btn.disabled = true;
-        btn.innerText = "⏳ ONNXモデル読込中...";
-        statusMsg.innerText = "リポジトリ内のONNX認識モデルを読み込んでいます...";
-        statusMsg.style.color = "#1565c0";
-
-        try {
-            let modelBuffer = null;
-            let loadedPath = "";
-
-            for (const path of MODEL_PATHS) {
-                const res = await fetch(path);
-                if (res.ok) {
-                    modelBuffer = await res.arrayBuffer();
-                    loadedPath = path;
-                    break;
-                }
-            }
-
-            if (!modelBuffer) {
-                throw new Error("モデルファイル（weights.onnx / model.onnx）がリポジトリに見つかりません。");
-            }
-
-            classNamesMap = extractClassNamesFromOnnx(modelBuffer);
-
-            ortSession = await ort.InferenceSession.create(new Uint8Array(modelBuffer), {
-                executionProviders: ['wasm']
-            });
-
-            console.log(`ONNX読込完了 (${loadedPath})`, {
-                inputs: ortSession.inputNames,
-                outputs: ortSession.outputNames
-            });
-
-            btn.innerText = "✅ ONNXモデル準備完了";
-            btn.style.background = "#388e3c";
-            statusMsg.innerText = "ONNX認識モデルの準備が完了しました。";
-            statusMsg.style.color = "#2e7d32";
-        } catch (error) {
-            alert("モデル読込失敗: " + error.message);
-            statusMsg.innerText = "モデル読込エラー: " + error.message;
-            statusMsg.style.color = "#d32f2f";
-            btn.disabled = false;
-            btn.innerText = "📥 認識モデル読込";
-            throw error;
-        }
-    }
-
-    // 画像を 640x640（Stretch）＋ 反転・明暗加工して ONNX 入力テンソルを生成
-    function createInputTensor(img, flip, brightness) {
-        const tmpCanvas = document.createElement('canvas');
-        tmpCanvas.width = INPUT_SIZE;
-        tmpCanvas.height = INPUT_SIZE;
-        const tmpCtx = tmpCanvas.getContext('2d', { willReadFrequently: true });
+        const pctx = prepCanvas.getContext('2d', { willReadFrequently: true });
+        pctx.setTransform(1, 0, 0, 1, 0, 0);
+        pctx.filter = 'none';
+        pctx.clearRect(0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE);
+        pctx.imageSmoothingEnabled = true;
+        pctx.imageSmoothingQuality = 'high';
 
         if (brightness !== 100) {
-            tmpCtx.filter = `brightness(${brightness}%)`;
+            pctx.filter = `brightness(${brightness}%)`;
         }
         if (flip) {
-            tmpCtx.translate(INPUT_SIZE, 0);
-            tmpCtx.scale(-1, 1);
+            pctx.translate(MODEL_INPUT_SIZE, 0);
+            pctx.scale(-1, 1);
         }
 
-        // 学習時と同一の Stretch リサイズで描画
-        tmpCtx.drawImage(img, 0, 0, INPUT_SIZE, INPUT_SIZE);
-        tmpCtx.filter = 'none';
+        pctx.drawImage(
+            img,
+            crop.sx, crop.sy, crop.sw, crop.sh,
+            0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE
+        );
 
-        const imgData = tmpCtx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE).data;
-        const area = INPUT_SIZE * INPUT_SIZE;
-        const float32Data = new Float32Array(3 * area);
+        pctx.setTransform(1, 0, 0, 1, 0, 0);
+        pctx.filter = 'none';
 
+        const imgData = pctx.getImageData(0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE).data;
+        const area = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE;
+        const floatData = new Float32Array(3 * area);
+
+        // YOLOX標準：BGR順・0〜255のまま入力
         for (let i = 0; i < area; i++) {
-            float32Data[i] = imgData[i * 4] / 255.0;                 // R
-            float32Data[area + i] = imgData[i * 4 + 1] / 255.0;      // G
-            float32Data[2 * area + i] = imgData[i * 4 + 2] / 255.0;  // B
+            const p = i << 2;
+            floatData[i] = imgData[p + 2];          // B
+            floatData[area + i] = imgData[p + 1];   // G
+            floatData[2 * area + i] = imgData[p];   // R
+        }
+        return new ort.Tensor('float32', floatData, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
+    }
+
+    function calcBoxOverlapMetrics(box1, box2) {
+        const x1a = box1.x - box1.width / 2,  y1a = box1.y - box1.height / 2;
+        const x2a = box1.x + box1.width / 2,  y2a = box1.y + box1.height / 2;
+        const x1b = box2.x - box2.width / 2,  y1b = box2.y - box2.height / 2;
+        const x2b = box2.x + box2.width / 2,  y2b = box2.y + box2.height / 2;
+
+        const ix1 = Math.max(x1a, x1b);
+        const iy1 = Math.max(y1a, y1b);
+        const ix2 = Math.min(x2a, x2b);
+        const iy2 = Math.min(y2a, y2b);
+
+        if (ix2 <= ix1 || iy2 <= iy1) return { iou: 0, ios: 0 };
+
+        const inter = (ix2 - ix1) * (iy2 - iy1);
+        const area1 = Math.max(1e-6, box1.width * box1.height);
+        const area2 = Math.max(1e-6, box2.width * box2.height);
+        const union = area1 + area2 - inter;
+        const smaller = Math.min(area1, area2);
+
+        return {
+            iou: inter / (union + 1e-6),
+            ios: inter / (smaller + 1e-6)
+        };
+    }
+
+    function postprocessYoloxTreetop(outputData, dims, crop, flip, confThreshold) {
+        const numAnchors = dims[1]; // 8400
+        const numProps = dims[2];   // 9 = 5 + 4クラス
+        const numClasses = numProps - 5;
+
+        const scaleX = crop.sw / MODEL_INPUT_SIZE;
+        const scaleY = crop.sh / MODEL_INPUT_SIZE;
+
+        const candidates = [];
+        for (let i = 0; i < numAnchors; i++) {
+            const off = i * numProps;
+            const objConf = outputData[off + 4];
+            if (objConf < confThreshold) continue;
+
+            let bestClsIdx = 0;
+            let bestClsConf = 0;
+            for (let c = 0; c < numClasses; c++) {
+                const sc = outputData[off + 5 + c];
+                if (sc > bestClsConf) {
+                    bestClsConf = sc;
+                    bestClsIdx = c;
+                }
+            }
+
+            const score = objConf * bestClsConf;
+            if (score < confThreshold) continue;
+
+            const cname = classNames[bestClsIdx] || String(bestClsIdx);
+            if (cname === 'h') continue; // ヒノキは従来通り除外
+
+            const rawCx = outputData[off];
+            const rawCy = outputData[off + 1];
+            const rawBw = outputData[off + 2];
+            const rawBh = outputData[off + 3];
+
+            if (rawBw <= 2 || rawBh <= 2) continue;
+
+            const unflippedCx = flip ? (MODEL_INPUT_SIZE - rawCx) : rawCx;
+            const origX = crop.sx + unflippedCx * scaleX;
+            const origY = crop.sy + rawCy * scaleY;
+            const origW = rawBw * scaleX;
+            const origH = rawBh * scaleY;
+
+            candidates.push({
+                class: cname,
+                confidence: score,
+                x: origX,
+                y: origY,
+                width: origW,
+                height: origH
+            });
         }
 
-        return new ort.Tensor('float32', float32Data, [1, 3, INPUT_SIZE, INPUT_SIZE]);
-    }
-
-    function calculateIoU(box1, box2) {
-        const x1 = Math.max(box1.x - box1.width / 2, box2.x - box2.width / 2);
-        const y1 = Math.max(box1.y - box1.height / 2, box2.y - box2.height / 2);
-        const x2 = Math.min(box1.x + box1.width / 2, box2.x + box2.width / 2);
-        const y2 = Math.min(box1.y + box1.height / 2, box2.y + box2.height / 2);
-
-        if (x2 <= x1 || y2 <= y1) return 0.0;
-
-        const intersectionArea = (x2 - x1) * (y2 - y1);
-        const box1Area = box1.width * box1.height;
-        const box2Area = box2.width * box2.height;
-        const unionArea = box1Area + box2Area - intersectionArea;
-
-        return intersectionArea / unionArea;
-    }
-
-    // 単回推論結果に対するクラス別 NMS（上限5000本）
-    function applySinglePassNMS(boxes, iouThreshold = NMS_IOU_THRESHOLD) {
-        boxes.sort((a, b) => b.confidence - a.confidence);
-        const selected = [];
-
-        for (const box of boxes) {
-            let isDuplicate = false;
-            for (const picked of selected) {
-                if (box.class === picked.class && calculateIoU(box, picked) > iouThreshold) {
-                    isDuplicate = true;
+        // 単回推論内のNMS（上限5,000本）
+        candidates.sort((a, b) => b.confidence - a.confidence);
+        const kept = [];
+        for (let i = 0; i < candidates.length; i++) {
+            const curr = candidates[i];
+            let dup = false;
+            for (let j = 0; j < kept.length; j++) {
+                const { iou } = calcBoxOverlapMetrics(curr, kept[j]);
+                if (iou > SINGLE_NMS_IOU) {
+                    dup = true;
                     break;
                 }
             }
-            if (!isDuplicate) {
-                selected.push(box);
-                if (selected.length >= MAX_OBJECTS_LIMIT) break;
+            if (!dup) {
+                kept.push(curr);
+                if (kept.length >= MAX_OBJECTS_LIMIT) break;
             }
         }
-        return selected;
+        return kept;
     }
 
-    // YOLOv8 ONNX出力テンソルを解析してバウンディングボックス配列へ変換
-    function parseYoloOutput(outputTensor, threshold, isFlipped, imgWidth, imgHeight) {
-        const data = outputTensor.data;
-        const dims = outputTensor.dims; // 通常 [1, 4 + numClasses, 8400]
-        const scaleX = imgWidth / INPUT_SIZE;
-        const scaleY = imgHeight / INPUT_SIZE;
+    // GPU実行時エラーは自動的にWASMへ退避してリトライ
+    async function runInferenceOnCrop(img, crop, flip, brightness, confThreshold, isRetry = false) {
+        await ensureOnnxSession();
+        const inputName = ortSession.inputNames[0] || 'images';
+        const outputName = ortSession.outputNames[0] || 'output';
 
-        const rawBoxes = [];
+        let inputTensor = null;
+        let results = null;
 
-        if (dims.length === 3 && dims[1] < dims[2]) {
-            // [1, C, N] 形式（標準的なYOLOv8）
-            const numChannels = dims[1];
-            const numAnchors = dims[2];
-            const numClasses = numChannels - 4;
+        try {
+            inputTensor = preprocessCropToTensor(img, crop, flip, brightness);
+            results = await ortSession.run({ [inputName]: inputTensor });
+            const outputTensor = results[outputName];
 
-            for (let i = 0; i < numAnchors; i++) {
-                let bestScore = -1;
-                let bestClassId = -1;
+            const outputData = (typeof outputTensor.getData === 'function')
+                ? await outputTensor.getData()
+                : outputTensor.data;
+            const dims = outputTensor.dims;
 
-                for (let c = 0; c < numClasses; c++) {
-                    const score = data[(4 + c) * numAnchors + i];
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestClassId = c;
-                    }
+            return postprocessYoloxTreetop(outputData, dims, crop, flip, confThreshold);
+        } catch (err) {
+            if (activeBackend === 'webgpu' && !isRetry) {
+                console.warn('WebGPU runtime error, falling back to WASM:', err);
+                fallbackReason = `推論実行時エラー: ${(err && err.message) ? err.message : String(err)}`;
+                if (inputTensor && typeof inputTensor.dispose === 'function') {
+                    inputTensor.dispose();
+                    inputTensor = null;
                 }
-
-                if (bestScore < threshold) continue;
-
-                const className = getClassName(bestClassId, numClasses);
-                if (className === 'h') continue; // ヒノキは除外
-
-                const cx = data[0 * numAnchors + i];
-                const cy = data[1 * numAnchors + i];
-                const bw = data[2 * numAnchors + i];
-                const bh = data[3 * numAnchors + i];
-
-                const mappedX = cx * scaleX;
-                rawBoxes.push({
-                    class: className,
-                    confidence: bestScore,
-                    x: isFlipped ? (imgWidth - mappedX) : mappedX,
-                    y: cy * scaleY,
-                    width: bw * scaleX,
-                    height: bh * scaleY
-                });
+                if (results) {
+                    Object.values(results).forEach(t => {
+                        if (t && typeof t.dispose === 'function') t.dispose();
+                    });
+                    results = null;
+                }
+                await releaseCurrentSession();
+                forceWasmFallback = true;
+                await ensureOnnxSession();
+                return await runInferenceOnCrop(img, crop, flip, brightness, confThreshold, true);
             }
-        } else if (dims.length === 3) {
-            // [1, N, C] 形式のフォールバック
-            const numAnchors = dims[1];
-            const numChannels = dims[2];
-            const numClasses = numChannels - 4;
-
-            for (let i = 0; i < numAnchors; i++) {
-                const offset = i * numChannels;
-                let bestScore = -1;
-                let bestClassId = -1;
-
-                for (let c = 0; c < numClasses; c++) {
-                    const score = data[offset + 4 + c];
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestClassId = c;
-                    }
-                }
-
-                if (bestScore < threshold) continue;
-
-                const className = getClassName(bestClassId, numClasses);
-                if (className === 'h') continue;
-
-                const cx = data[offset + 0];
-                const cy = data[offset + 1];
-                const bw = data[offset + 2];
-                const bh = data[offset + 3];
-
-                const mappedX = cx * scaleX;
-                rawBoxes.push({
-                    class: className,
-                    confidence: bestScore,
-                    x: isFlipped ? (imgWidth - mappedX) : mappedX,
-                    y: cy * scaleY,
-                    width: bw * scaleX,
-                    height: bh * scaleY
+            throw err;
+        } finally {
+            if (inputTensor && typeof inputTensor.dispose === 'function') inputTensor.dispose();
+            if (results) {
+                Object.values(results).forEach(t => {
+                    if (t && typeof t.dispose === 'function') t.dispose();
                 });
             }
         }
-
-        return applySinglePassNMS(rawBoxes, NMS_IOU_THRESHOLD);
     }
 
-    // ボーナス追加方式（6回推論の統合・ヒノキ除外付き）
-    function mergeNewPredictions(basePreds, newPreds, iouThreshold = TTA_MERGE_THRESHOLD) {
-        let combined = [...basePreds];
+    // オーバーラップ付きタイル矩形を生成
+    function generateTileCrops(imgW, imgH, gridN, overlapRatio) {
+        const tileW = Math.min(imgW, Math.ceil(imgW / (gridN - (gridN - 1) * overlapRatio)));
+        const tileH = Math.min(imgH, Math.ceil(imgH / (gridN - (gridN - 1) * overlapRatio)));
+        const stepX = (gridN > 1) ? (imgW - tileW) / (gridN - 1) : 0;
+        const stepY = (gridN > 1) ? (imgH - tileH) / (gridN - 1) : 0;
 
-        for (let newBox of newPreds) {
+        const crops = [];
+        for (let r = 0; r < gridN; r++) {
+            for (let c = 0; c < gridN; c++) {
+                const sx = Math.round(c * stepX);
+                const sy = Math.round(r * stepY);
+                crops.push({
+                    sx,
+                    sy,
+                    sw: Math.min(tileW, imgW - sx),
+                    sh: Math.min(tileH, imgH - sy),
+                    tag: `タイル(${r + 1}-${c + 1})`
+                });
+            }
+        }
+        return crops;
+    }
+
+    // 選択モードに応じた推論タスク列を構築
+    function buildInferenceTasks(mode, imgW, imgH) {
+        const full = { sx: 0, sy: 0, sw: imgW, sh: imgH, tag: '全体' };
+
+        if (mode === 'single') {
+            return [{ crop: full, flip: false, brightness: 100, label: '標準' }];
+        }
+        if (mode === 'burst6') {
+            return [
+                { crop: full, flip: false, brightness: 100, label: '標準' },
+                { crop: full, flip: true,  brightness: 100, label: '反転' },
+                { crop: full, flip: false, brightness: 130, label: '明(130%)' },
+                { crop: full, flip: true,  brightness: 130, label: '反転+明' },
+                { crop: full, flip: false, brightness:  70, label: '暗(70%)' },
+                { crop: full, flip: true,  brightness:  70, label: '反転+暗' }
+            ];
+        }
+        if (mode === 'tile2x2') {
+            const tiles = generateTileCrops(imgW, imgH, 2, TILE_OVERLAP_RATIO);
+            return [
+                { crop: full, flip: false, brightness: 100, label: '全体' },
+                ...tiles.map(t => ({ crop: t, flip: false, brightness: 100, label: t.tag }))
+            ];
+        }
+        if (mode === 'tile2x2_flip') {
+            const tiles = generateTileCrops(imgW, imgH, 2, TILE_OVERLAP_RATIO);
+            const tasks = [
+                { crop: full, flip: false, brightness: 100, label: '全体[標準]' },
+                { crop: full, flip: true,  brightness: 100, label: '全体[反転]' }
+            ];
+            tiles.forEach(t => {
+                tasks.push({ crop: t, flip: false, brightness: 100, label: `${t.tag}[標準]` });
+                tasks.push({ crop: t, flip: true,  brightness: 100, label: `${t.tag}[反転]` });
+            });
+            return tasks;
+        }
+        if (mode === 'tile3x3') {
+            const tiles = generateTileCrops(imgW, imgH, 3, TILE_OVERLAP_RATIO);
+            return [
+                { crop: full, flip: false, brightness: 100, label: '全体' },
+                ...tiles.map(t => ({ crop: t, flip: false, brightness: 100, label: t.tag }))
+            ];
+        }
+        return [{ crop: full, flip: false, brightness: 100, label: '標準' }];
+    }
+
+    // ボーナス追加＋タイル境界の重複排除マージ（上限5,000本）
+    function mergePredictions(basePreds, newPreds) {
+        const combined = [...basePreds];
+        const sortedNew = [...newPreds].sort((a, b) => b.confidence - a.confidence);
+
+        for (const newBox of sortedNew) {
             if (newBox.class === 'h') continue;
             if (combined.length >= MAX_OBJECTS_LIMIT) break;
 
-            let isDuplicate = false;
-            for (let baseBox of combined) {
-                if (newBox.class === baseBox.class && calculateIoU(newBox, baseBox) > iouThreshold) {
-                    isDuplicate = true;
-                    break;
+            let isDup = false;
+            for (const baseBox of combined) {
+                const { iou, ios } = calcBoxOverlapMetrics(newBox, baseBox);
+                if (newBox.class === baseBox.class) {
+                    if (iou > MERGE_IOU_THRESHOLD || ios > MERGE_IOS_THRESHOLD) {
+                        isDup = true;
+                        break;
+                    }
+                } else {
+                    if (iou > CROSS_CLASS_IOU) {
+                        isDup = true;
+                        break;
+                    }
                 }
             }
-            if (!isDuplicate) {
+            if (!isDup) {
                 combined.push(newBox);
             }
         }
         return combined;
     }
 
-    // ★ ONNX 内蔵AIによる6回推論（標準・反転・明暗）メイン処理
+    // ============================================================
+    // メイン推論実行
+    // ============================================================
     async function runDetection() {
-        if (!imgElement.src) return;
+        if (!imgElement.src || isBusy) return;
+        isBusy = true;
         btnDetect.disabled = true;
+        btnSaveImg.disabled = true;
 
-        const selectedThreshold = parseFloat(document.getElementById('rfThresholdSelect')?.value) || 0.40;
+        const mode = document.getElementById('inferModeSelect').value;
+        const confThreshold = parseFloat(document.getElementById('thresholdSelect').value) || 0.25;
+        const tasks = buildInferenceTasks(mode, imgElement.width, imgElement.height);
 
-        const variations = [
-            { flip: false, brightness: 100, label: "標準" },
-            { flip: true,  brightness: 100, label: "反転" },
-            { flip: false, brightness: 130, label: "明(130%)" },
-            { flip: true,  brightness: 130, label: "反転+明" },
-            { flip: false, brightness:  70, label: "暗(70%)" },
-            { flip: true,  brightness:  70, label: "反転+暗" }
-        ];
-
-        let finalPredictions = [];
+        progressTrack.style.display = 'block';
+        progressFill.style.width = '0%';
 
         try {
             if (!ortSession) {
-                btnDetect.innerText = "⏳ モデル準備中...";
-                await loadOnnxModel();
+                btnDetect.textContent = '⏳ モデル初期化中...';
+                statusMsg.textContent = '分割ランタイムとYOLOX-Sモデルを初期化中...';
+                statusMsg.style.color = '#1565c0';
+                await ensureOnnxSession();
             }
 
-            const inputName = ortSession.inputNames[0];
-            const outputName = ortSession.outputNames[0];
+            const tStart = performance.now();
+            let finalPredictions = [];
 
-            for (let i = 0; i < variations.length; i++) {
-                const v = variations[i];
-                btnDetect.innerText = `⏳ 推論中... (${i + 1}/6) [${v.label}]`;
-                statusMsg.innerText = `ONNX内蔵AIで高速推論中... (${i + 1}/6: ${v.label})`;
-                statusMsg.style.color = "#1565c0";
-                await new Promise(r => setTimeout(r, 30)); // UI描画更新用
+            for (let i = 0; i < tasks.length; i++) {
+                const task = tasks[i];
+                const epLabel = activeBackend === 'webgpu' ? 'WebGPU' : 'WASM';
+                btnDetect.textContent = `⏳ 推論中 (${i + 1}/${tasks.length}) [${task.label}]`;
+                statusMsg.textContent = `AI解析中 [${epLabel}]... (${i + 1}/${tasks.length}: ${task.label})`;
+                statusMsg.style.color = '#1565c0';
+                await yieldUI();
 
-                const inputTensor = createInputTensor(imgElement, v.flip, v.brightness);
-                const feeds = {};
-                feeds[inputName] = inputTensor;
-
-                const results = await ortSession.run(feeds);
-                const outputTensor = results[outputName];
-
-                const passPreds = parseYoloOutput(
-                    outputTensor,
-                    selectedThreshold,
-                    v.flip,
-                    imgElement.width,
-                    imgElement.height
+                const passPreds = await runInferenceOnCrop(
+                    imgElement,
+                    task.crop,
+                    task.flip,
+                    task.brightness,
+                    confThreshold
                 );
 
                 if (i === 0) {
-                    // 1回目（標準）をベースとして確定
                     finalPredictions = passPreds;
                 } else {
-                    // 2回目以降は新発見の木のみをボーナス加算
-                    finalPredictions = mergeNewPredictions(finalPredictions, passPreds, TTA_MERGE_THRESHOLD);
+                    finalPredictions = mergePredictions(finalPredictions, passPreds);
                 }
+
+                progressFill.style.width = `${Math.round(((i + 1) / tasks.length) * 100)}%`;
             }
 
+            const elapsedSec = ((performance.now() - tStart) / 1000).toFixed(2);
             predictionsData = finalPredictions;
-            
+
             drawCanvas();
-            updateCounts();
-            
-            btnDetect.innerText = "✅ 検知完了 (再実行)";
-            statusMsg.innerText = `✅ 6回推論完了！合計 ${predictionsData.length} 本を検出しました。`;
-            statusMsg.style.color = "#2e7d32";
+            const counts = updateCounts();
+
+            const epFinal = activeBackend === 'webgpu' ? '⚡ WebGPU' : '🐢 WASM';
+            const modeLabel = MODE_SHORT_LABELS[mode] || mode;
+            const polyNote = (isPolygonClosed && polygonPoints.length >= 3)
+                ? `（囲み内: ${counts.total}本 ／ 全体: ${predictionsData.length}本）`
+                : `（合計: ${counts.total}本）`;
+
+            statusMsg.textContent = `✅ ${modeLabel} 完了！（${elapsedSec}秒 / ${epFinal}）${polyNote}`;
+            statusMsg.style.color = '#2e7d32';
+            btnDetect.textContent = '✅ 検知完了 (再実行)';
+            btnSaveImg.disabled = false;
+
+            // 比較履歴へ追加
+            compareHistory.unshift({
+                modeLabel,
+                thrPct: Math.round(confThreshold * 100),
+                sec: elapsedSec,
+                ep: activeBackend === 'webgpu' ? 'GPU' : 'WASM',
+                s: counts.s,
+                r: counts.r,
+                w: counts.w,
+                total: counts.total
+            });
+            if (compareHistory.length > 10) compareHistory.pop();
+            renderHistory();
         } catch (e) {
-            alert("AI検知エラー: " + e.message);
-            btnDetect.innerText = "⚡ 内蔵AI検知スタート (6回推論)";
-            statusMsg.innerText = "エラーが発生しました: " + e.message;
-            statusMsg.style.color = "#d32f2f";
             console.error(e);
+            alert('AI検知エラー: ' + e.message);
+            btnDetect.textContent = '⚡ 内蔵AI検知スタート';
+            statusMsg.textContent = 'エラーが発生しました: ' + e.message;
+            statusMsg.style.color = '#d32f2f';
+        } finally {
+            progressTrack.style.display = 'none';
+            isBusy = false;
+            btnDetect.disabled = false;
         }
-        btnDetect.disabled = false;
     }
 
+    function renderHistory() {
+        const area = document.getElementById('historyArea');
+        if (compareHistory.length === 0) {
+            area.innerHTML = '<p class="history-empty">推論を実行すると、モード別の本数・処理時間がここに並びます。</p>';
+            return;
+        }
+        const rows = compareHistory.map(h => `
+            <tr>
+                <td>${h.modeLabel} (${h.thrPct}%)</td>
+                <td>${h.sec}s/${h.ep}</td>
+                <td>${h.s}</td>
+                <td>${h.r}</td>
+                <td>${h.w}</td>
+                <td><strong>${h.total}</strong></td>
+            </tr>
+        `).join('');
+
+        area.innerHTML = `
+            <table class="history-table">
+                <thead>
+                    <tr>
+                        <th>モード (感度)</th>
+                        <th>時間</th>
+                        <th>s</th>
+                        <th>r</th>
+                        <th>w</th>
+                        <th>計</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
+        `;
+    }
+
+    function clearHistory() {
+        compareHistory = [];
+        renderHistory();
+    }
+
+    // ============================================================
+    // 描画・集計・多角形・画像保存
+    // ============================================================
     function drawCanvas() {
         if (!imgElement.src) return;
-        
+
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(imgElement, 0, 0);
-        
+
         predictionsData.forEach(p => {
             const boxColor = getColorForClass(p.class);
             const cx = p.x;
@@ -546,11 +1079,11 @@
             const h = p.height;
             const x = cx - w / 2;
             const y = cy - h / 2;
-            
+
             let alpha = 1.0;
             if (isPolygonClosed && polygonPoints.length >= 3) {
                 if (!isInsidePolygon(cx, cy, polygonPoints)) {
-                    alpha = 0.2;
+                    alpha = 0.18;
                 }
             }
 
@@ -558,90 +1091,106 @@
             ctx.strokeStyle = boxColor;
             ctx.lineWidth = Math.max(2, canvas.width / 500);
             ctx.strokeRect(x, y, w, h);
-            
+
             ctx.fillStyle = boxColor;
-            const fontSize = Math.max(12, canvas.width / 60);
+            const fontSize = Math.max(12, canvas.width / 65);
             ctx.font = `bold ${fontSize}px Arial`;
-            
+
             const text = `${p.class}`;
             const textWidth = ctx.measureText(text).width;
-            ctx.fillRect(x, y - fontSize - 4, textWidth + 4, fontSize + 4);
+            const labelY = (y - fontSize - 4 >= 0) ? (y - fontSize - 4) : y;
+            ctx.fillRect(x, labelY, textWidth + 4, fontSize + 4);
             ctx.fillStyle = '#FFFFFF';
-            ctx.fillText(text, x + 2, y - 4);
+            ctx.fillText(text, x + 2, labelY + fontSize);
         });
-        
+
         ctx.globalAlpha = 1.0;
 
         if (polygonPoints.length > 0) {
             ctx.strokeStyle = '#f57f17';
             ctx.lineWidth = Math.max(3, canvas.width / 300);
-            
+
             ctx.beginPath();
             ctx.moveTo(polygonPoints[0].x, polygonPoints[0].y);
             for (let i = 1; i < polygonPoints.length; i++) {
                 ctx.lineTo(polygonPoints[i].x, polygonPoints[i].y);
             }
-            
+
             if (isPolygonClosed) {
                 ctx.closePath();
                 ctx.fillStyle = 'rgba(245, 127, 23, 0.2)';
                 ctx.fill();
             } else if (mousePos) {
-                ctx.lineTo(mousePos.x, mousePos.y); 
+                ctx.lineTo(mousePos.x, mousePos.y);
             }
-            
+
             ctx.setLineDash([10, 10]);
             ctx.stroke();
             ctx.setLineDash([]);
-            
+
             polygonPoints.forEach((pt, index) => {
                 ctx.beginPath();
                 const radius = (index === 0 && !isPolygonClosed) ? Math.max(8, canvas.width / 200) : Math.max(4, canvas.width / 400);
                 ctx.arc(pt.x, pt.y, radius, 0, 2 * Math.PI);
-                ctx.fillStyle = (index === 0 && !isPolygonClosed) ? 'rgba(245, 127, 23, 0.8)' : '#f57f17';
+                ctx.fillStyle = (index === 0 && !isPolygonClosed) ? 'rgba(245, 127, 23, 0.85)' : '#f57f17';
                 ctx.fill();
             });
         }
     }
 
     function getColorForClass(className) {
-        if (className === 's') return '#2e7d32'; 
-        if (className === 'r') return '#c62828'; 
-        if (className === 'w') return '#616161'; 
-        return '#1565c0'; 
+        if (className === 's') return '#2e7d32';
+        if (className === 'r') return '#c62828';
+        if (className === 'w') return '#616161';
+        return '#1565c0';
     }
 
     function updateCounts() {
         let countS = 0, countR = 0, countW = 0;
-        
+
         predictionsData.forEach(p => {
-            const cx = p.x;
-            const cy = p.y;
-            
             if (isPolygonClosed && polygonPoints.length >= 3) {
-                if (!isInsidePolygon(cx, cy, polygonPoints)) return;
+                if (!isInsidePolygon(p.x, p.y, polygonPoints)) return;
             }
-            
             if (p.class === 's') countS++;
             else if (p.class === 'r') countR++;
             else if (p.class === 'w') countW++;
         });
 
+        const total = countS + countR + countW;
         document.getElementById('countS').innerText = countS;
         document.getElementById('countR').innerText = countR;
         document.getElementById('countW').innerText = countW;
-        document.getElementById('countTotal').innerText = countS + countR + countW;
+        document.getElementById('countTotal').innerText = total;
+        return { s: countS, r: countR, w: countW, total };
+    }
+
+    function saveAnnotatedImage() {
+        if (!imgElement.src) return;
+        const mode = document.getElementById('inferModeSelect').value;
+        const total = document.getElementById('countTotal').innerText;
+        canvas.toBlob((blob) => {
+            if (!blob) return;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${currentFilename}_${mode}_${total}本.jpg`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+        }, 'image/jpeg', 0.92);
     }
 
     function toggleMode() {
         isSelectionMode = !isSelectionMode;
         if (isSelectionMode) {
-            btnMode.innerText = "⬡ 多角形モード: ON";
+            btnMode.innerText = '⬡ 多角形モード: ON';
             btnMode.classList.remove('btn-warning');
             btnMode.classList.add('btn-primary');
             document.getElementById('modeMessage').style.display = 'block';
         } else {
-            btnMode.innerText = "⬜ 多角形モード: OFF";
+            btnMode.innerText = '⬡ 多角形モード: OFF';
             btnMode.classList.add('btn-warning');
             btnMode.classList.remove('btn-primary');
             document.getElementById('modeMessage').style.display = 'none';
@@ -660,15 +1209,13 @@
         const rect = canvas.getBoundingClientRect();
         const scaleX = canvas.width / rect.width;
         const scaleY = canvas.height / rect.height;
-        
+
         let clientX = e.clientX;
         let clientY = e.clientY;
-        
         if (e.touches && e.touches.length > 0) {
             clientX = e.touches[0].clientX;
             clientY = e.touches[0].clientY;
         }
-
         return {
             x: (clientX - rect.left) * scaleX,
             y: (clientY - rect.top) * scaleY
@@ -678,9 +1225,9 @@
     function isInsidePolygon(x, y, points) {
         let isInside = false;
         for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-            let xi = points[i].x, yi = points[i].y;
-            let xj = points[j].x, yj = points[j].y;
-            let intersect = ((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+            const xi = points[i].x, yi = points[i].y;
+            const xj = points[j].x, yj = points[j].y;
+            const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
             if (intersect) isInside = !isInside;
         }
         return isInside;
@@ -688,9 +1235,8 @@
 
     canvas.addEventListener('click', (e) => {
         if (!isSelectionMode || !imgElement.src) return;
-        
         const pt = getMousePos(e);
-        
+
         if (isPolygonClosed) {
             polygonPoints = [pt];
             isPolygonClosed = false;
@@ -698,8 +1244,7 @@
             if (polygonPoints.length >= 3) {
                 const dx = pt.x - polygonPoints[0].x;
                 const dy = pt.y - polygonPoints[0].y;
-                const hitRadius = 30 * (canvas.width / canvas.getBoundingClientRect().width); 
-                
+                const hitRadius = 30 * (canvas.width / canvas.getBoundingClientRect().width);
                 if (Math.sqrt(dx * dx + dy * dy) < hitRadius) {
                     isPolygonClosed = true;
                     drawCanvas();
@@ -722,8 +1267,8 @@
     window.addEventListener('load', () => {
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.getRegistrations().then(function(registrations) {
-                for (let registration of registrations) {
-                    registration.unregister(); 
+                for (const registration of registrations) {
+                    registration.unregister();
                 }
             });
         }
