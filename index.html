@@ -15,8 +15,9 @@
       gtag('config', 'G-WXBP6CPKLP');
     </script>
 
-    <!-- 同梱ローカルライブラリ（外部CDN非依存 / MIT License） -->
+    <!-- 同梱ローカルライブラリ（外部CDN非依存 / すべてMIT License） -->
     <script src="./lib/ort.webgpu.min.js"></script>
+    <script src="./lib/jszip.min.js"></script>
 
     <style>
         * { box-sizing: border-box; }
@@ -26,7 +27,7 @@
             background: #e8f5e9;
             color: #333;
             margin: 0;
-            padding-bottom: 40px;
+            padding-bottom: 44px;
         }
         .card {
             background: white;
@@ -81,10 +82,11 @@
             color: #1565c0;
             font-weight: bold;
             line-height: 1.45;
+            word-break: break-word;
         }
         .progress-track {
             width: 100%;
-            height: 7px;
+            height: 8px;
             background: #e0e0e0;
             border-radius: 4px;
             overflow: hidden;
@@ -103,11 +105,11 @@
             border: none;
             border-radius: 6px;
             font-weight: bold;
-            font-size: 0.94rem;
+            font-size: 0.92rem;
             cursor: pointer;
             text-align: center;
             width: 100%;
-            margin-bottom: 10px;
+            margin-bottom: 9px;
             transition: opacity 0.15s;
         }
         .btn:hover:not(:disabled) { opacity: 0.92; }
@@ -117,16 +119,18 @@
         .btn-secondary { background: #6c757d; color: white; }
         .btn-teal { background: #00897b; color: white; }
         .btn-purple { background: #6a1b9a; color: white; }
+        .btn-orange { background: #ef6c00; color: white; }
+        .btn-danger { background: #c62828; color: white; }
         .btn:disabled { background: #bdbdbd !important; cursor: not-allowed; }
 
         .controls { display: flex; gap: 8px; margin-bottom: 8px; }
-        .controls .btn { margin-bottom: 0; font-size: 0.88rem; padding: 9px 10px; }
+        .controls .btn { margin-bottom: 0; font-size: 0.85rem; padding: 9px 8px; }
 
         .input-group { margin-bottom: 10px; }
         .input-group label {
             display: block;
             font-weight: bold;
-            font-size: 0.85em;
+            font-size: 0.84em;
             color: #1b5e20;
             margin-bottom: 4px;
         }
@@ -135,14 +139,50 @@
             padding: 8px;
             border: 1px solid #81c784;
             border-radius: 6px;
-            font-size: 0.9rem;
+            font-size: 0.88rem;
             background: white;
         }
         .mode-hint {
-            font-size: 0.76rem;
+            font-size: 0.74rem;
             color: #546e7a;
             margin-top: 4px;
             line-height: 1.4;
+        }
+
+        /* キャンバス上部ナビ */
+        .viewer-topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+        }
+        .viewer-title {
+            font-weight: bold;
+            font-size: 0.92rem;
+            color: #1b5e20;
+            word-break: break-all;
+        }
+        .nav-btns {
+            display: flex;
+            gap: 6px;
+        }
+        .nav-btn {
+            padding: 5px 10px;
+            border: 1px solid #a5d6a7;
+            border-radius: 6px;
+            background: #f1f8e9;
+            color: #1b5e20;
+            font-weight: bold;
+            font-size: 0.8rem;
+            cursor: pointer;
+        }
+        .nav-btn:disabled {
+            background: #eceff1;
+            color: #9e9e9e;
+            border-color: #cfd8dc;
+            cursor: not-allowed;
         }
 
         #canvas-container {
@@ -158,7 +198,7 @@
         }
         canvas {
             max-width: 100%;
-            max-height: 76vh;
+            max-height: 74vh;
             height: auto;
             touch-action: none;
             display: block;
@@ -172,7 +212,7 @@
             padding: 10px;
             border-radius: 8px;
             font-weight: bold;
-            font-size: 1.05em;
+            font-size: 1.02em;
             color: #1b5e20;
         }
         .stat {
@@ -189,23 +229,144 @@
         .stat-total { color: #1565c0; grid-column: span 2; font-size: 1.08em; }
 
         .mode-text {
-            font-size: 0.85em;
+            font-size: 0.84em;
             color: #d32f2f;
             margin-bottom: 8px;
             font-weight: bold;
             text-align: center;
         }
 
+        /* 一括ギャラリーパネル */
+        .batch-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #dce2dc;
+            padding-bottom: 8px;
+        }
+        .batch-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .batch-chip {
+            padding: 4px 10px;
+            border-radius: 16px;
+            font-size: 0.82rem;
+            font-weight: bold;
+            color: #fff;
+        }
+        .gallery {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+            gap: 10px;
+        }
+        .thumb-card {
+            border: 2px solid #cfd8dc;
+            border-radius: 10px;
+            overflow: hidden;
+            background: #fff;
+            cursor: pointer;
+            transition: transform 0.12s, border-color 0.15s, box-shadow 0.15s;
+            display: flex;
+            flex-direction: column;
+        }
+        .thumb-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 3px 10px rgba(0,0,0,0.12);
+        }
+        .thumb-card.active {
+            border-color: #2e7d32;
+            box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.25);
+        }
+        .thumb-card.is-error {
+            border-color: #e57373;
+            background: #fff8f8;
+            cursor: default;
+        }
+        .thumb-wrap {
+            position: relative;
+            aspect-ratio: 4 / 3;
+            background: #111;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .thumb-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+        }
+        .thumb-badge-left {
+            position: absolute;
+            top: 5px;
+            left: 5px;
+            padding: 2px 7px;
+            border-radius: 4px;
+            font-size: 0.74rem;
+            font-weight: bold;
+            color: #fff;
+            background: #2e7d32;
+        }
+        .thumb-badge-left.waiting { background: #607d8b; }
+        .thumb-badge-left.running { background: #ef6c00; }
+        .thumb-badge-left.error { background: #c62828; }
+        .thumb-badge-right {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            font-weight: bold;
+            color: #fff;
+            background: rgba(0,0,0,0.68);
+        }
+        .thumb-poly-badge {
+            position: absolute;
+            bottom: 5px;
+            left: 5px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.68rem;
+            font-weight: bold;
+            color: #fff;
+            background: rgba(245, 127, 23, 0.92);
+        }
+        .thumb-body {
+            padding: 7px 9px;
+            font-size: 0.78rem;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .thumb-name {
+            font-weight: bold;
+            color: #37474f;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .thumb-stats {
+            color: #546e7a;
+            font-size: 0.74rem;
+        }
+
         /* 比較履歴テーブル */
         .history-table {
             width: 100%;
             border-collapse: collapse;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             margin-top: 6px;
         }
         .history-table th, .history-table td {
             border-bottom: 1px solid #e0e0e0;
-            padding: 5px 4px;
+            padding: 4px 3px;
             text-align: right;
         }
         .history-table th:first-child, .history-table td:first-child {
@@ -217,7 +378,7 @@
             font-weight: bold;
         }
         .history-empty {
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             color: #78909c;
             margin: 4px 0 0;
         }
@@ -230,11 +391,11 @@
             line-height: 1.5;
         }
 
-        .main-layout { display: flex; flex-direction: column; gap: 14px; }
-        @media (min-width: 920px) {
+        .main-layout { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
+        @media (min-width: 940px) {
             .main-layout { flex-direction: row; align-items: flex-start; }
             .left-panel { flex: 1; min-width: 0; }
-            .right-panel { flex: 0 0 370px; display: flex; flex-direction: column; gap: 14px; }
+            .right-panel { flex: 0 0 375px; display: flex; flex-direction: column; gap: 12px; }
             .right-panel .card { margin-bottom: 0; }
             #canvas-container { min-height: 520px; }
         }
@@ -244,10 +405,10 @@
 
 <div class="card">
     <div class="header-area">
-        <h2>🌲 樹頂検知アプリ <span class="ver-badge">YOLOX-S V3.0</span></h2>
+        <h2>🌲 樹頂検知アプリ <span class="ver-badge">YOLOX-S V3.1 一括対応</span></h2>
         <span id="backendBadge" class="engine-badge">エンジン待機中</span>
     </div>
-    <div id="statusMsg" class="status-line">写真を選択して検知ボタンを押してください（完全ローカル動作・WebGPU高速化対応）</div>
+    <div id="statusMsg" class="status-line">空撮写真を選択（複数枚可）し、検知ボタンを押してください（完全ローカル動作・WebGPU高速化対応）</div>
     <div id="progressTrack" class="progress-track">
         <div id="progressFill" class="progress-fill"></div>
     </div>
@@ -256,7 +417,14 @@
 <div class="main-layout">
     <div class="left-panel">
         <div class="card" style="margin-bottom:0; height:100%; display:flex; flex-direction:column;">
-            <div id="modeMessage" class="mode-text" style="display:none;">画像をクリックして頂点を追加し、始点をクリックして囲みを閉じます</div>
+            <div class="viewer-topbar">
+                <span id="viewerTitle" class="viewer-title">プレビュー待機中</span>
+                <div class="nav-btns">
+                    <button id="btnPrevImg" class="nav-btn" onclick="stepActiveImage(-1)" disabled>◀ 前の写真</button>
+                    <button id="btnNextImg" class="nav-btn" onclick="stepActiveImage(1)" disabled>次の写真 ▶</button>
+                </div>
+            </div>
+            <div id="modeMessage" class="mode-text" style="display:none;">画像をクリックして頂点を追加し、始点をクリックして囲みを閉じます（この写真に個別保存されます）</div>
             <div id="canvas-container" style="flex-grow:1;">
                 <canvas id="viewCanvas"></canvas>
             </div>
@@ -266,70 +434,91 @@
     <div class="right-panel">
         <div class="card">
             <label class="btn btn-secondary" style="display:block;">
-                📸 空撮写真を選択
-                <input type="file" id="imageInput" accept="image/*" style="display:none;" onchange="loadImage(event)">
+                📸 空撮写真を選択（複数枚可）
+                <input type="file" id="imageInput" accept="image/jpeg,image/png,image/webp,image/*" multiple style="display:none;" onchange="handleFilesSelected(event)">
             </label>
 
             <button class="btn btn-teal" id="btnLoadModel" onclick="handleLoadModelClick()">📥 認識モデル事前読込</button>
 
             <div class="input-group">
-                <label for="inferModeSelect">🧩 推論モード（分割・バースト比較）</label>
+                <label for="inferModeSelect">🧩 推論モード（分割・バースト）</label>
                 <select id="inferModeSelect" onchange="updateModeHint()">
-                    <option value="single">標準（全体1回）</option>
-                    <option value="burst6">6回バースト（全体：反転＋明暗）</option>
-                    <option value="tile2x2" selected>2×2 分割タイル（全体＋4分割＝計5回・推奨）</option>
-                    <option value="tile2x2_flip">2×2 分割＋反転バースト（計10回・高精度）</option>
+                    <option value="tile2x2_flip" selected>2×2 分割＋反転バースト（計10回・推奨）</option>
+                    <option value="tile2x2">2×2 分割タイル（全体＋4分割＝計5回）</option>
                     <option value="tile3x3">3×3 超高精細タイル（全体＋9分割＝計10回）</option>
+                    <option value="burst6">6回バースト（全体：反転＋明暗）</option>
+                    <option value="single">標準（全体1回・最速）</option>
                 </select>
-                <div id="modeHint" class="mode-hint">画像を重なり20%で2×2分割して拡大推論し、遠景の小さな樹頂まで拾い上げます。</div>
+                <div id="modeHint" class="mode-hint">全体＋2×2分割（重なり20%）のすべてに左右反転も加えて計10回推論する高精度モードです。</div>
             </div>
 
             <div class="input-group">
                 <label for="thresholdSelect">🎯 検出感度（信頼度しきい値）</label>
                 <select id="thresholdSelect">
-                    <option value="0.15">激甘・限界探索 (15%以上)</option>
-                    <option value="0.25" selected>甘め・標準推奨 (25%以上)</option>
-                    <option value="0.35">バランス重視 (35%以上)</option>
+                    <option value="0.15" selected>甘め・限界探索 (15%以上・推奨)</option>
+                    <option value="0.25">標準バランス (25%以上)</option>
+                    <option value="0.35">やや厳しめ (35%以上)</option>
                     <option value="0.50">厳しめ・確実のみ (50%以上)</option>
                 </select>
             </div>
 
-            <button id="btnDetect" class="btn btn-success" style="margin-bottom:0;" onclick="runDetection()" disabled>⚡ 内蔵AI検知スタート</button>
-        </div>
-
-        <div class="card">
-            <div class="controls">
-                <button id="btnMode" class="btn btn-warning" onclick="toggleMode()">⬡ 多角形モード: OFF</button>
-                <button class="btn btn-secondary" onclick="resetSelection()">🔄 範囲リセット</button>
+            <button id="btnRunAll" class="btn btn-success" onclick="runBatchDetection()" disabled>⚡ 一括AI検知スタート</button>
+            <div class="controls" style="margin-bottom:0;">
+                <button id="btnRunSingle" class="btn btn-primary" onclick="runSingleActiveDetection()" disabled>🔍 表示中の1枚のみ実行</button>
+                <button id="btnStop" class="btn btn-danger" onclick="requestStopBatch()" style="display:none;">⏹ 中断</button>
+                <button id="btnClearAll" class="btn btn-secondary" onclick="resetAll()">🗑️ クリア</button>
             </div>
-            <button id="btnSaveImg" class="btn btn-purple" style="margin-bottom:0;" onclick="saveAnnotatedImage()" disabled>💾 枠付き画像を保存</button>
         </div>
 
         <div class="card">
-            <h3 style="margin-top:0; margin-bottom:8px; font-size: 1rem; color:#1b5e20;">📊 検知結果</h3>
+            <h3 style="margin-top:0; margin-bottom:8px; font-size: 0.98rem; color:#1b5e20;">📊 表示中写真の検知結果</h3>
             <div class="summary-box">
                 <div class="stat stat-s"><span>スギ (s):</span> <span id="countS">0</span></div>
                 <div class="stat stat-r"><span>赤枯 (r):</span> <span id="countR">0</span></div>
                 <div class="stat stat-w"><span>枯死 (w):</span> <span id="countW">0</span></div>
                 <div class="stat stat-total"><span>合計:</span> <span id="countTotal">0</span></div>
             </div>
+            <div class="controls" style="margin-top:10px; margin-bottom:8px;">
+                <button id="btnMode" class="btn btn-warning" onclick="toggleMode()" disabled>⬡ 多角形モード: OFF</button>
+                <button id="btnResetPoly" class="btn btn-secondary" onclick="resetSelection()" disabled>🔄 範囲リセット</button>
+            </div>
+            <button id="btnSaveImg" class="btn btn-purple" style="margin-bottom:0;" onclick="saveAnnotatedImage()" disabled>💾 表示中の枠付き画像を保存</button>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top:0; margin-bottom:8px; font-size: 0.98rem; color:#1b5e20;">📦 一括データ出力（全写真）</h3>
+            <div class="controls" style="margin-bottom:0;">
+                <button id="btnExportCsv" class="btn btn-orange" onclick="exportCSV()" disabled>📄 CSV一括出力</button>
+                <button id="btnExportZip" class="btn btn-purple" onclick="exportAnnotatedZip()" disabled>📦 枠付き一括ZIP</button>
+            </div>
         </div>
 
         <div class="card">
             <div style="display:flex; justify-content:space-between; align-items:center;">
-                <h3 style="margin:0; font-size: 0.95rem; color:#1b5e20;">📈 同一写真のモード比較履歴</h3>
-                <button onclick="clearHistory()" style="border:none; background:#eceff1; color:#455a64; font-size:0.74rem; padding:3px 8px; border-radius:4px; cursor:pointer;">クリア</button>
+                <h3 style="margin:0; font-size: 0.92rem; color:#1b5e20;">📈 表示中写真のモード比較履歴</h3>
+                <button onclick="clearHistory()" style="border:none; background:#eceff1; color:#455a64; font-size:0.72rem; padding:3px 8px; border-radius:4px; cursor:pointer;">クリア</button>
             </div>
             <div id="historyArea">
-                <p class="history-empty">推論を実行すると、モード別の本数・処理時間がここに並びます。</p>
+                <p class="history-empty">推論を実行すると、この写真のモード別本数・時間が並びます。</p>
             </div>
         </div>
     </div>
 </div>
 
+<!-- 複数枚一覧ギャラリー -->
+<div class="card" id="batchPanel" style="display:none;">
+    <div class="batch-header">
+        <div>
+            <h3 style="margin:0; font-size:1.02rem; color:#1b5e20;">🖼️ 選択写真一覧（クリックでメイン画面切替・多角形編集可）</h3>
+        </div>
+        <div id="batchChips" class="batch-chips"></div>
+    </div>
+    <div id="gallery" class="gallery"></div>
+</div>
+
 <div class="footer-note">
-    ONNX Runtime Web (MIT) / YOLOX-S Custom Treetop Model (Apache-2.0)<br>
-    ※ 外部CDN非依存・完全ローカル動作。すべての解析処理はお使いのブラウザ内で完結します。
+    ONNX Runtime Web (MIT) / JSZip (MIT) / YOLOX-S Custom Treetop Model (Apache-2.0)<br>
+    ※ 外部CDN非依存・完全ローカル動作。複数枚の解析およびZIP/CSV生成はすべてお使いのブラウザ内で完結します。
 </div>
 
 <script>
@@ -350,59 +539,75 @@
     const LOCAL_WASM_MJS_URL = new URL('./lib/ort-wasm-simd-threaded.asyncify.mjs', window.location.href).href;
 
     const MODEL_INPUT_SIZE = 640;
-    const SINGLE_NMS_IOU = 0.50;      // 1回推論内の重複排除基準
-    const MERGE_IOU_THRESHOLD = 0.45; // タイル/バースト統合時のIoU重複排除基準
-    const MERGE_IOS_THRESHOLD = 0.72; // タイル境界の半切れ枠を抑える包含率基準
-    const CROSS_CLASS_IOU = 0.65;     // 同一木の異クラス重複（例: sとwの二重計上）防止
-    const TILE_OVERLAP_RATIO = 0.20;  // タイル分割の重なり率（20%）
-    const MAX_OBJECTS_LIMIT = 5000;   // カウント上限5,000本
+    const SINGLE_NMS_IOU = 0.50;         // 1回推論内の重複排除基準
+    const MERGE_IOU_THRESHOLD = 0.45;    // タイル/バースト統合時のIoU基準
+    const MERGE_IOS_THRESHOLD = 0.72;    // タイル境界の半切れ枠を抑える包含率基準
+    const CROSS_CLASS_IOU = 0.65;        // 異クラス重複計上防止
+    const TILE_OVERLAP_RATIO = 0.20;     // タイル分割の重なり率（20%）
+    const MAX_OBJECTS_LIMIT = 5000;      // カウント上限5,000本
+    const ZIP_EXPORT_MAX_SIDE = 2560;    // 一括ZIP保存時の枠付き画像最大辺（画質と容量のバランス）
     // ============================================================
 
     let ortSession = null;
     let cachedModelBytes = null;
     let cachedWasmBlobUrl = null;
-    let classNames = ['h', 'r', 's', 'w']; // treetop_classes.json から自動読込
+    let classNames = ['h', 'r', 's', 'w'];
     let forceWasmFallback = false;
     let activeBackend = null; // 'webgpu' | 'wasm' | null
     let fallbackReason = '';
 
     let prepCanvas = null;
-    let imgElement = new Image();
-    let currentFilename = 'treetop';
-    let predictionsData = [];
-    let compareHistory = [];
+    let thumbCanvas = null;
+    let exportCanvas = null;
+
+    // 複数枚管理ステート
+    let items = [];
+    let activeIdx = -1;
+    let currentImg = null;
     let isBusy = false;
+    let stopRequested = false;
+
+    // 多角形編集ステート（現在表示中のアイテムと同期）
+    let isSelectionMode = false;
+    let mousePos = null;
 
     const canvas = document.getElementById('viewCanvas');
     const ctx = canvas.getContext('2d');
-    const btnDetect = document.getElementById('btnDetect');
+    const btnRunAll = document.getElementById('btnRunAll');
+    const btnRunSingle = document.getElementById('btnRunSingle');
+    const btnStop = document.getElementById('btnStop');
+    const btnClearAll = document.getElementById('btnClearAll');
     const btnLoadModel = document.getElementById('btnLoadModel');
     const btnMode = document.getElementById('btnMode');
+    const btnResetPoly = document.getElementById('btnResetPoly');
     const btnSaveImg = document.getElementById('btnSaveImg');
+    const btnExportCsv = document.getElementById('btnExportCsv');
+    const btnExportZip = document.getElementById('btnExportZip');
+    const btnPrevImg = document.getElementById('btnPrevImg');
+    const btnNextImg = document.getElementById('btnNextImg');
+    const viewerTitle = document.getElementById('viewerTitle');
     const statusMsg = document.getElementById('statusMsg');
     const backendBadge = document.getElementById('backendBadge');
     const progressTrack = document.getElementById('progressTrack');
     const progressFill = document.getElementById('progressFill');
-
-    let isSelectionMode = false;
-    let polygonPoints = [];
-    let mousePos = null;
-    let isPolygonClosed = false;
+    const batchPanel = document.getElementById('batchPanel');
+    const batchChips = document.getElementById('batchChips');
+    const gallery = document.getElementById('gallery');
 
     const MODE_DESCRIPTIONS = {
-        single: '全体画像を1回だけ推論します。処理最速で比較の基準になります。',
-        burst6: '全体画像に反転・明(130%)・暗(70%)の6パターンを適用します（従来V2.8方式）。',
+        tile2x2_flip: '全体＋2×2分割（重なり20%）のすべてに左右反転も加えて計10回推論する高精度モードです。',
         tile2x2: '画像を重なり20%で2×2分割して拡大推論し、遠景の小さな樹頂まで拾い上げます。',
-        tile2x2_flip: '全体＋2×2分割のすべてに左右反転も加えて計10回推論する高精度モードです。',
-        tile3x3: '画像を重なり20%で3×3（9分割）＋全体で計10回推論。高高度の広域空撮に最適です。'
+        tile3x3: '画像を重なり20%で3×3（9分割）＋全体で計10回推論。高高度の広域空撮に最適です。',
+        burst6: '全体画像に反転・明(130%)・暗(70%)の6パターンを適用します（従来V2.8方式）。',
+        single: '全体画像を1回だけ推論します。処理最速で比較の基準になります。'
     };
 
     const MODE_SHORT_LABELS = {
-        single: '標準(1回)',
-        burst6: '6回バースト',
-        tile2x2: '2×2分割(5回)',
         tile2x2_flip: '2×2+反転(10回)',
-        tile3x3: '3×3分割(10回)'
+        tile2x2: '2×2分割(5回)',
+        tile3x3: '3×3分割(10回)',
+        burst6: '6回バースト',
+        single: '標準(1回)'
     };
 
     function updateModeHint() {
@@ -444,11 +649,33 @@
     }
 
     function yieldUI() {
-        return new Promise(r => setTimeout(r, 15));
+        return new Promise(r => setTimeout(r, 12));
+    }
+
+    function isHeicFile(filename) {
+        return /\.(heic|heif)$/i.test(filename || '');
+    }
+
+    function getTimestampTag() {
+        const now = new Date();
+        const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+        const hm = `${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+        return `${ymd}-${hm}`;
+    }
+
+    function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, s => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[s]);
+    }
+
+    function setStatus(text, color = '#1565c0') {
+        statusMsg.textContent = text;
+        statusMsg.style.color = color;
     }
 
     // ============================================================
-    // 分割バイナリ結合（ONNXモデル ＆ asyncify WASMランタイム共通）
+    // 分割バイナリ結合（ONNXモデル ＆ asyncify WASMランタイム）
     // ============================================================
     async function fetchAndMergeParts(urls, label) {
         const buffers = await Promise.all(urls.map(async (url) => {
@@ -572,21 +799,18 @@
         isBusy = true;
         btnLoadModel.disabled = true;
         btnLoadModel.textContent = '⏳ 結合・読込中...';
-        statusMsg.textContent = '分割ランタイムとYOLOX-Sモデルを結合・初期化しています...';
-        statusMsg.style.color = '#1565c0';
+        setStatus('分割ランタイムとYOLOX-Sモデルを結合・初期化しています...', '#1565c0');
         try {
             const t0 = performance.now();
             await ensureOnnxSession();
             const sec = ((performance.now() - t0) / 1000).toFixed(2);
             const label = activeBackend === 'webgpu' ? '⚡ WebGPU' : '🐢 WASM';
             const reasonNote = (activeBackend === 'wasm' && fallbackReason) ? ` ※WebGPU切替理由: ${fallbackReason}` : '';
-            statusMsg.textContent = `✅ YOLOX-S 樹頂検知モデルの準備完了（${sec}秒 / ${label}）${reasonNote}`;
-            statusMsg.style.color = '#2e7d32';
+            setStatus(`✅ YOLOX-S 樹頂検知モデルの準備完了（${sec}秒 / ${label}）${reasonNote}`, '#2e7d32');
         } catch (err) {
             console.error(err);
             alert('モデル読込失敗: ' + err.message);
-            statusMsg.textContent = 'モデル読込エラー: ' + err.message;
-            statusMsg.style.color = '#d32f2f';
+            setStatus('モデル読込エラー: ' + err.message, '#d32f2f');
             btnLoadModel.disabled = false;
             btnLoadModel.textContent = '📥 認識モデル事前読込';
         } finally {
@@ -595,40 +819,237 @@
     }
 
     // ============================================================
-    // 画像読込
+    // 画像読込（複数枚対応・省メモリサムネイル生成）
     // ============================================================
-    function loadImage(event) {
-        const file = event.target.files[0];
-        if (!file) return;
+    function loadImageFromFile(file) {
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                URL.revokeObjectURL(url);
+                if (!img.width || !img.height) {
+                    reject(new Error('Invalid image dimensions'));
+                    return;
+                }
+                resolve(img);
+            };
+            img.onerror = (err) => {
+                URL.revokeObjectURL(url);
+                reject(err);
+            };
+            img.src = url;
+        });
+    }
 
-        currentFilename = file.name.replace(/\.[^.]+$/, '') || 'treetop';
-        const url = URL.createObjectURL(file);
-        const img = new Image();
-        img.onload = function() {
-            URL.revokeObjectURL(url);
-            imgElement = img;
-            canvas.width = imgElement.width;
-            canvas.height = imgElement.height;
-            ctx.drawImage(imgElement, 0, 0);
+    function createThumbDataUrl(img, item, maxSide = 320) {
+        if (!thumbCanvas) thumbCanvas = document.createElement('canvas');
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        thumbCanvas.width = w;
+        thumbCanvas.height = h;
+        const tctx = thumbCanvas.getContext('2d');
+        tctx.drawImage(img, 0, 0, w, h);
 
-            predictionsData = [];
-            compareHistory = [];
-            renderHistory();
-            resetSelection();
-            updateCounts();
+        if (item && item.predictions && item.predictions.length > 0) {
+            const hasPoly = item.isPolygonClosed && item.polygonPoints.length >= 3;
+            item.predictions.forEach(p => {
+                const inside = !hasPoly || isInsidePolygon(p.x, p.y, item.polygonPoints);
+                tctx.globalAlpha = inside ? 1.0 : 0.18;
+                tctx.strokeStyle = getColorForClass(p.class);
+                tctx.lineWidth = Math.max(1, w / 220);
+                const x = (p.x - p.width / 2) * scale;
+                const y = (p.y - p.height / 2) * scale;
+                tctx.strokeRect(x, y, p.width * scale, p.height * scale);
+            });
+            tctx.globalAlpha = 1.0;
+        }
 
-            btnDetect.disabled = false;
-            btnSaveImg.disabled = true;
-            btnDetect.textContent = '⚡ 内蔵AI検知スタート';
-            statusMsg.textContent = `写真を読み込みました（${imgElement.width}×${imgElement.height}px）。モードを選んで検知ボタンを押してください。`;
-            statusMsg.style.color = '#2e7d32';
-        };
-        img.onerror = function() {
-            URL.revokeObjectURL(url);
-            alert('画像の読み込みに失敗しました。JPG / PNG / WebP形式の画像を選択してください。');
-        };
-        img.src = url;
+        if (item && item.polygonPoints && item.polygonPoints.length >= 3 && item.isPolygonClosed) {
+            tctx.strokeStyle = '#f57f17';
+            tctx.lineWidth = 2;
+            tctx.beginPath();
+            tctx.moveTo(item.polygonPoints[0].x * scale, item.polygonPoints[0].y * scale);
+            for (let i = 1; i < item.polygonPoints.length; i++) {
+                tctx.lineTo(item.polygonPoints[i].x * scale, item.polygonPoints[i].y * scale);
+            }
+            tctx.closePath();
+            tctx.fillStyle = 'rgba(245, 127, 23, 0.22)';
+            tctx.fill();
+            tctx.stroke();
+        }
+
+        return thumbCanvas.toDataURL('image/jpeg', 0.76);
+    }
+
+    async function handleFilesSelected(event) {
+        if (isBusy) return;
+        const files = Array.from(event.target.files || []);
         event.target.value = '';
+        if (files.length === 0) return;
+
+        files.sort((a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
+
+        items = files.map((file, idx) => ({
+            id: idx,
+            file,
+            filename: file.name,
+            baseName: file.name.replace(/\.[^.]+$/, '') || `image_${idx + 1}`,
+            width: 0,
+            height: 0,
+            thumbUrl: '',
+            annotatedThumbUrl: '',
+            predictions: [],
+            polygonPoints: [],
+            isPolygonClosed: false,
+            counts: { s: 0, r: 0, w: 0, total: 0 },
+            status: 'waiting', // 'waiting' | 'running' | 'done' | 'error'
+            errorMsg: '',
+            lastModeLabel: '',
+            lastThrPct: 0,
+            lastSec: '',
+            lastEp: '',
+            history: []
+        }));
+
+        activeIdx = -1;
+        currentImg = null;
+        isSelectionMode = false;
+        mousePos = null;
+        updatePolygonModeButton();
+
+        isBusy = true;
+        updateActionButtons();
+        progressTrack.style.display = 'block';
+        progressFill.style.width = '0%';
+        setStatus(`${files.length}枚の空撮写真を読み込み中...`, '#1565c0');
+
+        batchPanel.style.display = 'block';
+        renderGallery();
+
+        let errCount = 0;
+        let firstValidIdx = -1;
+
+        for (let i = 0; i < items.length; i++) {
+            try {
+                const img = await loadImageFromFile(items[i].file);
+                items[i].width = img.width;
+                items[i].height = img.height;
+                items[i].thumbUrl = createThumbDataUrl(img, items[i]);
+                if (firstValidIdx < 0) firstValidIdx = i;
+            } catch (err) {
+                console.warn('画像読込不可:', items[i].filename, err);
+                items[i].status = 'error';
+                items[i].errorMsg = isHeicFile(items[i].filename)
+                    ? 'HEIC非対応（JPG変換が必要）'
+                    : '画像読込エラー';
+                errCount++;
+            }
+            updateCardElement(i);
+            if (i % 4 === 0 || i === items.length - 1) {
+                progressFill.style.width = `${Math.round(((i + 1) / items.length) * 100)}%`;
+                await yieldUI();
+            }
+        }
+
+        progressTrack.style.display = 'none';
+        isBusy = false;
+
+        if (firstValidIdx >= 0) {
+            await selectActiveImage(firstValidIdx);
+        } else {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            viewerTitle.textContent = '表示可能な画像がありません';
+        }
+
+        updateBatchSummary();
+        updateActionButtons();
+
+        const validCount = items.length - errCount;
+        if (errCount > 0) {
+            setStatus(
+                `${items.length}枚を選択しました（解析可能: ${validCount}枚 ／ 読込不可: ${errCount}枚）。「一括AI検知スタート」を押してください。`,
+                validCount === 0 ? '#d32f2f' : '#e65100'
+            );
+        } else {
+            setStatus(
+                `${items.length}枚の空撮写真を読み込みました。「一括AI検知スタート」を押してください。`,
+                '#2e7d32'
+            );
+        }
+    }
+
+    async function selectActiveImage(idx, preloadedImg = null) {
+        if (idx < 0 || idx >= items.length) return;
+        const item = items[idx];
+        if (item.status === 'error') return;
+
+        const prevIdx = activeIdx;
+        activeIdx = idx;
+        mousePos = null;
+
+        try {
+            currentImg = preloadedImg || await loadImageFromFile(item.file);
+            canvas.width = currentImg.width;
+            canvas.height = currentImg.height;
+            drawCanvas();
+            updateCountsDisplay();
+            renderHistory();
+            viewerTitle.textContent = `[${idx + 1} / ${items.length}] ${item.filename} (${currentImg.width}×${currentImg.height}px)`;
+        } catch (err) {
+            console.error(err);
+            viewerTitle.textContent = `表示エラー: ${item.filename}`;
+        }
+
+        if (prevIdx >= 0 && prevIdx !== idx) updateCardElement(prevIdx);
+        updateCardElement(idx);
+        updateActionButtons();
+    }
+
+    async function stepActiveImage(delta) {
+        if (isBusy || items.length <= 1) return;
+        let next = activeIdx + delta;
+        while (next >= 0 && next < items.length && items[next].status === 'error') {
+            next += delta;
+        }
+        if (next >= 0 && next < items.length) {
+            await selectActiveImage(next);
+        }
+    }
+
+    function updateActionButtons() {
+        const validCount = items.filter(it => it.status !== 'error').length;
+        const doneCount = items.filter(it => it.status === 'done').length;
+        const activeItem = (activeIdx >= 0 && items[activeIdx]) ? items[activeIdx] : null;
+        const hasActiveValid = !!(activeItem && activeItem.status !== 'error');
+
+        btnRunAll.disabled = isBusy || validCount === 0;
+        btnRunAll.textContent = validCount > 1
+            ? `⚡ 一括AI検知スタート (${validCount}枚)`
+            : '⚡ 内蔵AI検知スタート';
+
+        btnRunSingle.disabled = isBusy || !hasActiveValid;
+        btnStop.style.display = isBusy ? 'block' : 'none';
+        btnStop.disabled = !isBusy || stopRequested;
+        btnClearAll.disabled = isBusy;
+        document.getElementById('imageInput').disabled = isBusy;
+
+        btnMode.disabled = isBusy || !hasActiveValid;
+        btnResetPoly.disabled = isBusy || !hasActiveValid;
+        btnSaveImg.disabled = isBusy || !hasActiveValid || activeItem.status !== 'done';
+
+        btnExportCsv.disabled = isBusy || doneCount === 0;
+        btnExportZip.disabled = isBusy || doneCount === 0;
+        btnExportZip.textContent = doneCount > 0 ? `📦 枠付き一括ZIP (${doneCount}枚)` : '📦 枠付き一括ZIP';
+
+        btnPrevImg.disabled = isBusy || activeIdx <= 0;
+        btnNextImg.disabled = isBusy || activeIdx < 0 || activeIdx >= items.length - 1;
+    }
+
+    function requestStopBatch() {
+        stopRequested = true;
+        btnStop.disabled = true;
+        setStatus('⏹ 現在の画像の処理が終わり次第、一括処理を中断します...', '#e65100');
     }
 
     // ============================================================
@@ -668,7 +1089,6 @@
         const area = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE;
         const floatData = new Float32Array(3 * area);
 
-        // YOLOX標準：BGR順・0〜255のまま入力
         for (let i = 0; i < area; i++) {
             const p = i << 2;
             floatData[i] = imgData[p + 2];          // B
@@ -704,8 +1124,8 @@
     }
 
     function postprocessYoloxTreetop(outputData, dims, crop, flip, confThreshold) {
-        const numAnchors = dims[1]; // 8400
-        const numProps = dims[2];   // 9 = 5 + 4クラス
+        const numAnchors = dims[1];
+        const numProps = dims[2];
         const numClasses = numProps - 5;
 
         const scaleX = crop.sw / MODEL_INPUT_SIZE;
@@ -731,32 +1151,25 @@
             if (score < confThreshold) continue;
 
             const cname = classNames[bestClsIdx] || String(bestClsIdx);
-            if (cname === 'h') continue; // ヒノキは従来通り除外
+            if (cname === 'h') continue;
 
             const rawCx = outputData[off];
             const rawCy = outputData[off + 1];
             const rawBw = outputData[off + 2];
             const rawBh = outputData[off + 3];
-
             if (rawBw <= 2 || rawBh <= 2) continue;
 
             const unflippedCx = flip ? (MODEL_INPUT_SIZE - rawCx) : rawCx;
-            const origX = crop.sx + unflippedCx * scaleX;
-            const origY = crop.sy + rawCy * scaleY;
-            const origW = rawBw * scaleX;
-            const origH = rawBh * scaleY;
-
             candidates.push({
                 class: cname,
                 confidence: score,
-                x: origX,
-                y: origY,
-                width: origW,
-                height: origH
+                x: crop.sx + unflippedCx * scaleX,
+                y: crop.sy + rawCy * scaleY,
+                width: rawBw * scaleX,
+                height: rawBh * scaleY
             });
         }
 
-        // 単回推論内のNMS（上限5,000本）
         candidates.sort((a, b) => b.confidence - a.confidence);
         const kept = [];
         for (let i = 0; i < candidates.length; i++) {
@@ -777,7 +1190,6 @@
         return kept;
     }
 
-    // GPU実行時エラーは自動的にWASMへ退避してリトライ
     async function runInferenceOnCrop(img, crop, flip, brightness, confThreshold, isRetry = false) {
         await ensureOnnxSession();
         const inputName = ortSession.inputNames[0] || 'images';
@@ -827,7 +1239,6 @@
         }
     }
 
-    // オーバーラップ付きタイル矩形を生成
     function generateTileCrops(imgW, imgH, gridN, overlapRatio) {
         const tileW = Math.min(imgW, Math.ceil(imgW / (gridN - (gridN - 1) * overlapRatio)));
         const tileH = Math.min(imgH, Math.ceil(imgH / (gridN - (gridN - 1) * overlapRatio)));
@@ -851,7 +1262,6 @@
         return crops;
     }
 
-    // 選択モードに応じた推論タスク列を構築
     function buildInferenceTasks(mode, imgW, imgH) {
         const full = { sx: 0, sy: 0, sw: imgW, sh: imgH, tag: '全体' };
 
@@ -897,7 +1307,6 @@
         return [{ crop: full, flip: false, brightness: 100, label: '標準' }];
     }
 
-    // ボーナス追加＋タイル境界の重複排除マージ（上限5,000本）
     function mergePredictions(basePreds, newPreds) {
         const combined = [...basePreds];
         const sortedNew = [...newPreds].sort((a, b) => b.confidence - a.confidence);
@@ -928,108 +1337,414 @@
         return combined;
     }
 
+    function computeItemCounts(item) {
+        let s = 0, r = 0, w = 0;
+        const hasPoly = item.isPolygonClosed && item.polygonPoints.length >= 3;
+        item.predictions.forEach(p => {
+            if (hasPoly && !isInsidePolygon(p.x, p.y, item.polygonPoints)) return;
+            if (p.class === 's') s++;
+            else if (p.class === 'r') r++;
+            else if (p.class === 'w') w++;
+        });
+        item.counts = { s, r, w, total: s + r + w };
+        return item.counts;
+    }
+
+    // 1アイテム分の推論実行共通処理
+    async function detectSingleItem(idx, mode, confThreshold, batchPosText = '', progressBase = 0, progressSpan = 100) {
+        const item = items[idx];
+        item.status = 'running';
+        updateCardElement(idx);
+
+        const img = await loadImageFromFile(item.file);
+        item.width = img.width;
+        item.height = img.height;
+
+        const tasks = buildInferenceTasks(mode, img.width, img.height);
+        const tStart = performance.now();
+        let finalPredictions = [];
+
+        for (let t = 0; t < tasks.length; t++) {
+            const task = tasks[t];
+            const epLabel = activeBackend === 'webgpu' ? 'WebGPU' : 'WASM';
+            const prefix = batchPosText ? `[${batchPosText}] ` : '';
+            setStatus(`${prefix}AI解析中 [${epLabel}] (${t + 1}/${tasks.length}: ${task.label}) : ${item.filename}`, '#1565c0');
+            await yieldUI();
+
+            const passPreds = await runInferenceOnCrop(
+                img,
+                task.crop,
+                task.flip,
+                task.brightness,
+                confThreshold
+            );
+
+            finalPredictions = (t === 0)
+                ? passPreds
+                : mergePredictions(finalPredictions, passPreds);
+
+            const pct = progressBase + ((t + 1) / tasks.length) * progressSpan;
+            progressFill.style.width = `${Math.min(100, Math.round(pct))}%`;
+        }
+
+        const elapsedSec = ((performance.now() - tStart) / 1000).toFixed(2);
+        const modeLabel = MODE_SHORT_LABELS[mode] || mode;
+        const thrPct = Math.round(confThreshold * 100);
+
+        item.predictions = finalPredictions;
+        item.status = 'done';
+        item.lastModeLabel = modeLabel;
+        item.lastThrPct = thrPct;
+        item.lastSec = elapsedSec;
+        item.lastEp = activeBackend === 'webgpu' ? 'GPU' : 'WASM';
+
+        const counts = computeItemCounts(item);
+        item.annotatedThumbUrl = createThumbDataUrl(img, item);
+
+        item.history.unshift({
+            modeLabel,
+            thrPct,
+            sec: elapsedSec,
+            ep: item.lastEp,
+            s: counts.s,
+            r: counts.r,
+            w: counts.w,
+            total: counts.total
+        });
+        if (item.history.length > 10) item.history.pop();
+
+        // メインキャンバスへ最新結果を即時表示
+        await selectActiveImage(idx, img);
+        updateBatchSummary();
+        return { elapsedSec, counts };
+    }
+
     // ============================================================
-    // メイン推論実行
+    // 一括AI検知（全写真直列処理）
     // ============================================================
-    async function runDetection() {
-        if (!imgElement.src || isBusy) return;
+    async function runBatchDetection() {
+        if (isBusy || items.length === 0) return;
+
+        const targetIndices = items
+            .map((it, idx) => (it.status !== 'error' ? idx : -1))
+            .filter(idx => idx >= 0);
+        if (targetIndices.length === 0) return;
+
         isBusy = true;
-        btnDetect.disabled = true;
-        btnSaveImg.disabled = true;
-
-        const mode = document.getElementById('inferModeSelect').value;
-        const confThreshold = parseFloat(document.getElementById('thresholdSelect').value) || 0.25;
-        const tasks = buildInferenceTasks(mode, imgElement.width, imgElement.height);
-
+        stopRequested = false;
+        updateActionButtons();
         progressTrack.style.display = 'block';
         progressFill.style.width = '0%';
 
+        const mode = document.getElementById('inferModeSelect').value;
+        const confThreshold = parseFloat(document.getElementById('thresholdSelect').value) || 0.15;
+
         try {
             if (!ortSession) {
-                btnDetect.textContent = '⏳ モデル初期化中...';
-                statusMsg.textContent = '分割ランタイムとYOLOX-Sモデルを初期化中...';
-                statusMsg.style.color = '#1565c0';
+                setStatus('分割ランタイムとYOLOX-Sモデルを初期化中...', '#1565c0');
                 await ensureOnnxSession();
             }
 
-            const tStart = performance.now();
-            let finalPredictions = [];
+            const tBatchStart = performance.now();
+            let processedCount = 0;
 
-            for (let i = 0; i < tasks.length; i++) {
-                const task = tasks[i];
-                const epLabel = activeBackend === 'webgpu' ? 'WebGPU' : 'WASM';
-                btnDetect.textContent = `⏳ 推論中 (${i + 1}/${tasks.length}) [${task.label}]`;
-                statusMsg.textContent = `AI解析中 [${epLabel}]... (${i + 1}/${tasks.length}: ${task.label})`;
-                statusMsg.style.color = '#1565c0';
-                await yieldUI();
+            for (let k = 0; k < targetIndices.length; k++) {
+                if (stopRequested) break;
+                const idx = targetIndices[k];
+                const span = 100 / targetIndices.length;
+                const base = k * span;
+                const posText = targetIndices.length > 1 ? `${k + 1}/${targetIndices.length}枚目` : '';
 
-                const passPreds = await runInferenceOnCrop(
-                    imgElement,
-                    task.crop,
-                    task.flip,
-                    task.brightness,
-                    confThreshold
-                );
-
-                if (i === 0) {
-                    finalPredictions = passPreds;
-                } else {
-                    finalPredictions = mergePredictions(finalPredictions, passPreds);
+                try {
+                    await detectSingleItem(idx, mode, confThreshold, posText, base, span);
+                    processedCount++;
+                } catch (err) {
+                    console.error('推論失敗:', items[idx].filename, err);
+                    items[idx].status = 'error';
+                    items[idx].errorMsg = '推論エラー: ' + (err.message || err);
+                    updateCardElement(idx);
                 }
-
-                progressFill.style.width = `${Math.round(((i + 1) / tasks.length) * 100)}%`;
             }
 
-            const elapsedSec = ((performance.now() - tStart) / 1000).toFixed(2);
-            predictionsData = finalPredictions;
-
-            drawCanvas();
-            const counts = updateCounts();
-
+            const totalSec = ((performance.now() - tBatchStart) / 1000).toFixed(2);
             const epFinal = activeBackend === 'webgpu' ? '⚡ WebGPU' : '🐢 WASM';
             const modeLabel = MODE_SHORT_LABELS[mode] || mode;
-            const polyNote = (isPolygonClosed && polygonPoints.length >= 3)
-                ? `（囲み内: ${counts.total}本 ／ 全体: ${predictionsData.length}本）`
-                : `（合計: ${counts.total}本）`;
+            const totals = getBatchTotals();
 
-            statusMsg.textContent = `✅ ${modeLabel} 完了！（${elapsedSec}秒 / ${epFinal}）${polyNote}`;
-            statusMsg.style.color = '#2e7d32';
-            btnDetect.textContent = '✅ 検知完了 (再実行)';
-            btnSaveImg.disabled = false;
-
-            // 比較履歴へ追加
-            compareHistory.unshift({
-                modeLabel,
-                thrPct: Math.round(confThreshold * 100),
-                sec: elapsedSec,
-                ep: activeBackend === 'webgpu' ? 'GPU' : 'WASM',
-                s: counts.s,
-                r: counts.r,
-                w: counts.w,
-                total: counts.total
-            });
-            if (compareHistory.length > 10) compareHistory.pop();
-            renderHistory();
-        } catch (e) {
-            console.error(e);
-            alert('AI検知エラー: ' + e.message);
-            btnDetect.textContent = '⚡ 内蔵AI検知スタート';
-            statusMsg.textContent = 'エラーが発生しました: ' + e.message;
-            statusMsg.style.color = '#d32f2f';
+            if (stopRequested) {
+                setStatus(
+                    `⏹ 一括処理を中断しました（${processedCount}/${targetIndices.length}枚完了 / ${totalSec}秒 / ${epFinal}）｜合計: ${totals.total.toLocaleString()}本`,
+                    '#e65100'
+                );
+            } else {
+                setStatus(
+                    `✅ 全${processedCount}枚の${modeLabel}完了！（${totalSec}秒 / ${epFinal}）｜総合計: ${totals.total.toLocaleString()}本（s:${totals.s.toLocaleString()} / r:${totals.r} / w:${totals.w}）`,
+                    '#2e7d32'
+                );
+            }
+        } catch (err) {
+            console.error(err);
+            alert('AI検知エラー: ' + err.message);
+            setStatus('エラーが発生しました: ' + err.message, '#d32f2f');
         } finally {
             progressTrack.style.display = 'none';
             isBusy = false;
-            btnDetect.disabled = false;
+            stopRequested = false;
+            updateBatchSummary();
+            updateActionButtons();
         }
+    }
+
+    // 表示中の1枚だけを実行（別モード・別感度の比較検証用）
+    async function runSingleActiveDetection() {
+        if (isBusy || activeIdx < 0 || !items[activeIdx] || items[activeIdx].status === 'error') return;
+
+        isBusy = true;
+        stopRequested = false;
+        updateActionButtons();
+        progressTrack.style.display = 'block';
+        progressFill.style.width = '0%';
+
+        const mode = document.getElementById('inferModeSelect').value;
+        const confThreshold = parseFloat(document.getElementById('thresholdSelect').value) || 0.15;
+
+        try {
+            if (!ortSession) {
+                setStatus('分割ランタイムとYOLOX-Sモデルを初期化中...', '#1565c0');
+                await ensureOnnxSession();
+            }
+
+            const { elapsedSec, counts } = await detectSingleItem(activeIdx, mode, confThreshold, '', 0, 100);
+            const epFinal = activeBackend === 'webgpu' ? '⚡ WebGPU' : '🐢 WASM';
+            const modeLabel = MODE_SHORT_LABELS[mode] || mode;
+            const item = items[activeIdx];
+            const polyNote = (item.isPolygonClosed && item.polygonPoints.length >= 3)
+                ? `（囲み内: ${counts.total}本 ／ 全体: ${item.predictions.length}本）`
+                : `（合計: ${counts.total}本）`;
+
+            setStatus(`✅ ${modeLabel} 完了！（${elapsedSec}秒 / ${epFinal}）${polyNote}`, '#2e7d32');
+        } catch (err) {
+            console.error(err);
+            alert('AI検知エラー: ' + err.message);
+            setStatus('エラーが発生しました: ' + err.message, '#d32f2f');
+        } finally {
+            progressTrack.style.display = 'none';
+            isBusy = false;
+            updateBatchSummary();
+            updateActionButtons();
+        }
+    }
+
+    // ============================================================
+    // 描画・集計・ギャラリー・履歴
+    // ============================================================
+    function drawDetectionsAndPolygonOnCtx(targetCtx, img, item, scale = 1.0) {
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+        targetCtx.clearRect(0, 0, w, h);
+        targetCtx.drawImage(img, 0, 0, w, h);
+
+        const hasClosedPoly = item.isPolygonClosed && item.polygonPoints.length >= 3;
+
+        item.predictions.forEach(p => {
+            const boxColor = getColorForClass(p.class);
+            const cx = p.x * scale;
+            const cy = p.y * scale;
+            const bw = p.width * scale;
+            const bh = p.height * scale;
+            const x = cx - bw / 2;
+            const y = cy - bh / 2;
+
+            let alpha = 1.0;
+            if (hasClosedPoly && !isInsidePolygon(p.x, p.y, item.polygonPoints)) {
+                alpha = 0.18;
+            }
+
+            targetCtx.globalAlpha = alpha;
+            targetCtx.strokeStyle = boxColor;
+            targetCtx.lineWidth = Math.max(2, w / 500);
+            targetCtx.strokeRect(x, y, bw, bh);
+
+            targetCtx.fillStyle = boxColor;
+            const fontSize = Math.max(11, Math.round(w / 65));
+            targetCtx.font = `bold ${fontSize}px Arial`;
+
+            const text = `${p.class}`;
+            const textWidth = targetCtx.measureText(text).width;
+            const labelY = (y - fontSize - 4 >= 0) ? (y - fontSize - 4) : y;
+            targetCtx.fillRect(x, labelY, textWidth + 4, fontSize + 4);
+            targetCtx.fillStyle = '#FFFFFF';
+            targetCtx.fillText(text, x + 2, labelY + fontSize);
+        });
+
+        targetCtx.globalAlpha = 1.0;
+
+        if (item.polygonPoints.length > 0) {
+            targetCtx.strokeStyle = '#f57f17';
+            targetCtx.lineWidth = Math.max(3, w / 300);
+
+            targetCtx.beginPath();
+            targetCtx.moveTo(item.polygonPoints[0].x * scale, item.polygonPoints[0].y * scale);
+            for (let i = 1; i < item.polygonPoints.length; i++) {
+                targetCtx.lineTo(item.polygonPoints[i].x * scale, item.polygonPoints[i].y * scale);
+            }
+
+            if (item.isPolygonClosed) {
+                targetCtx.closePath();
+                targetCtx.fillStyle = 'rgba(245, 127, 23, 0.2)';
+                targetCtx.fill();
+            } else if (scale === 1.0 && mousePos) {
+                targetCtx.lineTo(mousePos.x, mousePos.y);
+            }
+
+            targetCtx.setLineDash([10, 10]);
+            targetCtx.stroke();
+            targetCtx.setLineDash([]);
+
+            item.polygonPoints.forEach((pt, index) => {
+                targetCtx.beginPath();
+                const radius = (index === 0 && !item.isPolygonClosed)
+                    ? Math.max(8, w / 200)
+                    : Math.max(4, w / 400);
+                targetCtx.arc(pt.x * scale, pt.y * scale, radius, 0, 2 * Math.PI);
+                targetCtx.fillStyle = (index === 0 && !item.isPolygonClosed) ? 'rgba(245, 127, 23, 0.85)' : '#f57f17';
+                targetCtx.fill();
+            });
+        }
+    }
+
+    function drawCanvas() {
+        if (!currentImg || activeIdx < 0 || !items[activeIdx]) return;
+        drawDetectionsAndPolygonOnCtx(ctx, currentImg, items[activeIdx], 1.0);
+    }
+
+    function getColorForClass(className) {
+        if (className === 's') return '#2e7d32';
+        if (className === 'r') return '#c62828';
+        if (className === 'w') return '#616161';
+        return '#1565c0';
+    }
+
+    function updateCountsDisplay() {
+        if (activeIdx < 0 || !items[activeIdx]) {
+            document.getElementById('countS').innerText = '0';
+            document.getElementById('countR').innerText = '0';
+            document.getElementById('countW').innerText = '0';
+            document.getElementById('countTotal').innerText = '0';
+            return;
+        }
+        const c = computeItemCounts(items[activeIdx]);
+        document.getElementById('countS').innerText = c.s;
+        document.getElementById('countR').innerText = c.r;
+        document.getElementById('countW').innerText = c.w;
+        document.getElementById('countTotal').innerText = c.total;
+    }
+
+    function getBatchTotals() {
+        let done = 0, s = 0, r = 0, w = 0, total = 0;
+        items.forEach(it => {
+            if (it.status === 'done') {
+                done++;
+                s += it.counts.s;
+                r += it.counts.r;
+                w += it.counts.w;
+                total += it.counts.total;
+            }
+        });
+        return { done, count: items.length, s, r, w, total };
+    }
+
+    function updateBatchSummary() {
+        if (items.length === 0) {
+            batchPanel.style.display = 'none';
+            return;
+        }
+        batchPanel.style.display = 'block';
+        const t = getBatchTotals();
+        batchChips.innerHTML = `
+            <span class="batch-chip" style="background:#455a64;">完了: ${t.done}/${t.count}枚</span>
+            <span class="batch-chip" style="background:#2e7d32;">スギ計: ${t.s.toLocaleString()}</span>
+            <span class="batch-chip" style="background:#c62828;">赤枯計: ${t.r.toLocaleString()}</span>
+            <span class="batch-chip" style="background:#616161;">枯死計: ${t.w.toLocaleString()}</span>
+            <span class="batch-chip" style="background:#1565c0;">総合計: ${t.total.toLocaleString()}本</span>
+        `;
+    }
+
+    function renderGallery() {
+        gallery.innerHTML = '';
+        items.forEach((item, idx) => {
+            const card = document.createElement('div');
+            card.className = 'thumb-card';
+            card.id = `card-${idx}`;
+            card.onclick = () => {
+                if (!isBusy && items[idx].status !== 'error') {
+                    selectActiveImage(idx);
+                }
+            };
+            gallery.appendChild(card);
+            updateCardElement(idx);
+        });
+    }
+
+    function updateCardElement(idx) {
+        const item = items[idx];
+        const card = document.getElementById(`card-${idx}`);
+        if (!card || !item) return;
+
+        const isActive = (idx === activeIdx);
+        const isErr = (item.status === 'error');
+        card.className = 'thumb-card' + (isActive ? ' active' : '') + (isErr ? ' is-error' : '');
+
+        if (isErr) {
+            card.innerHTML = `
+                <div class="thumb-wrap" style="background:#2b1d1d; color:#ffcdd2; font-size:0.78rem; padding:10px; text-align:center;">
+                    ⚠️<br>${escapeHtml(item.errorMsg || '読込不可')}
+                    <div class="thumb-badge-left error">エラー</div>
+                    <div class="thumb-badge-right">#${idx + 1}</div>
+                </div>
+                <div class="thumb-body">
+                    <div class="thumb-name" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
+                    <div class="thumb-stats" style="color:#c62828;">${escapeHtml(item.errorMsg)}</div>
+                </div>
+            `;
+            return;
+        }
+
+        const imgSrc = item.annotatedThumbUrl || item.thumbUrl || '';
+        const badgeClass = item.status === 'done' ? '' : item.status === 'running' ? 'running' : 'waiting';
+        const badgeText = item.status === 'done'
+            ? `計 ${item.counts.total}本`
+            : item.status === 'running'
+                ? '解析中...'
+                : '待機中';
+
+        const hasPoly = item.isPolygonClosed && item.polygonPoints.length >= 3;
+        const statsText = item.status === 'done'
+            ? `s:${item.counts.s} / r:${item.counts.r} / w:${item.counts.w} (${item.lastSec}s)`
+            : '未解析';
+
+        card.innerHTML = `
+            <div class="thumb-wrap">
+                ${imgSrc ? `<img src="${imgSrc}" alt="${escapeHtml(item.filename)}">` : ''}
+                <div class="thumb-badge-left ${badgeClass}">${badgeText}</div>
+                <div class="thumb-badge-right">#${idx + 1}</div>
+                ${hasPoly ? '<div class="thumb-poly-badge">⬡ 囲み指定</div>' : ''}
+            </div>
+            <div class="thumb-body">
+                <div class="thumb-name" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
+                <div class="thumb-stats">${statsText}</div>
+            </div>
+        `;
     }
 
     function renderHistory() {
         const area = document.getElementById('historyArea');
-        if (compareHistory.length === 0) {
-            area.innerHTML = '<p class="history-empty">推論を実行すると、モード別の本数・処理時間がここに並びます。</p>';
+        const history = (activeIdx >= 0 && items[activeIdx]) ? items[activeIdx].history : [];
+        if (history.length === 0) {
+            area.innerHTML = '<p class="history-empty">推論を実行すると、この写真のモード別本数・時間が並びます。</p>';
             return;
         }
-        const rows = compareHistory.map(h => `
+        const rows = history.map(h => `
             <tr>
                 <td>${h.modeLabel} (${h.thrPct}%)</td>
                 <td>${h.sec}s/${h.ep}</td>
@@ -1058,123 +1773,25 @@
     }
 
     function clearHistory() {
-        compareHistory = [];
-        renderHistory();
-    }
-
-    // ============================================================
-    // 描画・集計・多角形・画像保存
-    // ============================================================
-    function drawCanvas() {
-        if (!imgElement.src) return;
-
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(imgElement, 0, 0);
-
-        predictionsData.forEach(p => {
-            const boxColor = getColorForClass(p.class);
-            const cx = p.x;
-            const cy = p.y;
-            const w = p.width;
-            const h = p.height;
-            const x = cx - w / 2;
-            const y = cy - h / 2;
-
-            let alpha = 1.0;
-            if (isPolygonClosed && polygonPoints.length >= 3) {
-                if (!isInsidePolygon(cx, cy, polygonPoints)) {
-                    alpha = 0.18;
-                }
-            }
-
-            ctx.globalAlpha = alpha;
-            ctx.strokeStyle = boxColor;
-            ctx.lineWidth = Math.max(2, canvas.width / 500);
-            ctx.strokeRect(x, y, w, h);
-
-            ctx.fillStyle = boxColor;
-            const fontSize = Math.max(12, canvas.width / 65);
-            ctx.font = `bold ${fontSize}px Arial`;
-
-            const text = `${p.class}`;
-            const textWidth = ctx.measureText(text).width;
-            const labelY = (y - fontSize - 4 >= 0) ? (y - fontSize - 4) : y;
-            ctx.fillRect(x, labelY, textWidth + 4, fontSize + 4);
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillText(text, x + 2, labelY + fontSize);
-        });
-
-        ctx.globalAlpha = 1.0;
-
-        if (polygonPoints.length > 0) {
-            ctx.strokeStyle = '#f57f17';
-            ctx.lineWidth = Math.max(3, canvas.width / 300);
-
-            ctx.beginPath();
-            ctx.moveTo(polygonPoints[0].x, polygonPoints[0].y);
-            for (let i = 1; i < polygonPoints.length; i++) {
-                ctx.lineTo(polygonPoints[i].x, polygonPoints[i].y);
-            }
-
-            if (isPolygonClosed) {
-                ctx.closePath();
-                ctx.fillStyle = 'rgba(245, 127, 23, 0.2)';
-                ctx.fill();
-            } else if (mousePos) {
-                ctx.lineTo(mousePos.x, mousePos.y);
-            }
-
-            ctx.setLineDash([10, 10]);
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            polygonPoints.forEach((pt, index) => {
-                ctx.beginPath();
-                const radius = (index === 0 && !isPolygonClosed) ? Math.max(8, canvas.width / 200) : Math.max(4, canvas.width / 400);
-                ctx.arc(pt.x, pt.y, radius, 0, 2 * Math.PI);
-                ctx.fillStyle = (index === 0 && !isPolygonClosed) ? 'rgba(245, 127, 23, 0.85)' : '#f57f17';
-                ctx.fill();
-            });
+        if (activeIdx >= 0 && items[activeIdx]) {
+            items[activeIdx].history = [];
+            renderHistory();
         }
     }
 
-    function getColorForClass(className) {
-        if (className === 's') return '#2e7d32';
-        if (className === 'r') return '#c62828';
-        if (className === 'w') return '#616161';
-        return '#1565c0';
-    }
-
-    function updateCounts() {
-        let countS = 0, countR = 0, countW = 0;
-
-        predictionsData.forEach(p => {
-            if (isPolygonClosed && polygonPoints.length >= 3) {
-                if (!isInsidePolygon(p.x, p.y, polygonPoints)) return;
-            }
-            if (p.class === 's') countS++;
-            else if (p.class === 'r') countR++;
-            else if (p.class === 'w') countW++;
-        });
-
-        const total = countS + countR + countW;
-        document.getElementById('countS').innerText = countS;
-        document.getElementById('countR').innerText = countR;
-        document.getElementById('countW').innerText = countW;
-        document.getElementById('countTotal').innerText = total;
-        return { s: countS, r: countR, w: countW, total };
-    }
-
+    // ============================================================
+    // 出力機能（単枚保存・一括CSV・一括枠付きZIP）
+    // ============================================================
     function saveAnnotatedImage() {
-        if (!imgElement.src) return;
+        if (!currentImg || activeIdx < 0 || !items[activeIdx]) return;
+        const item = items[activeIdx];
         const mode = document.getElementById('inferModeSelect').value;
-        const total = document.getElementById('countTotal').innerText;
         canvas.toBlob((blob) => {
             if (!blob) return;
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `${currentFilename}_${mode}_${total}本.jpg`;
+            a.download = `${item.baseName}_${mode}_${item.counts.total}本.jpg`;
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
@@ -1182,8 +1799,150 @@
         }, 'image/jpeg', 0.92);
     }
 
-    function toggleMode() {
-        isSelectionMode = !isSelectionMode;
+    function exportCSV() {
+        const doneItems = items.filter(it => it.status === 'done');
+        if (doneItems.length === 0) return;
+
+        let csv = '\ufeffファイル名,状態,多角形絞り込み,スギ(s),赤枯(r),枯死(w),合計,全体検出数,推論モード,検出感度(%),処理時間(秒)\n';
+        let sumS = 0, sumR = 0, sumW = 0, sumTotal = 0, sumRaw = 0;
+
+        items.forEach(item => {
+            const safeName = `"${item.filename.replace(/"/g, '""')}"`;
+            if (item.status !== 'done') {
+                const st = item.status === 'error' ? `エラー(${item.errorMsg})` : '未解析';
+                csv += `${safeName},"${st}",なし,0,0,0,0,0,,,\n`;
+                return;
+            }
+            const hasPoly = (item.isPolygonClosed && item.polygonPoints.length >= 3) ? 'あり' : 'なし';
+            sumS += item.counts.s;
+            sumR += item.counts.r;
+            sumW += item.counts.w;
+            sumTotal += item.counts.total;
+            sumRaw += item.predictions.length;
+
+            csv += `${safeName},完了,${hasPoly},${item.counts.s},${item.counts.r},${item.counts.w},${item.counts.total},${item.predictions.length},"${item.lastModeLabel}",${item.lastThrPct},${item.lastSec}\n`;
+        });
+
+        csv += `"合計（完了${doneItems.length}枚）",,,${sumS},${sumR},${sumW},${sumTotal},${sumRaw},,,\n`;
+
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `樹頂検知_集計_${getTimestampTag()}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+
+    function createAnnotatedBlobForZip(img, item) {
+        if (!exportCanvas) exportCanvas = document.createElement('canvas');
+        const scale = Math.min(1, ZIP_EXPORT_MAX_SIDE / Math.max(img.width, img.height));
+        exportCanvas.width = Math.max(1, Math.round(img.width * scale));
+        exportCanvas.height = Math.max(1, Math.round(img.height * scale));
+        const ectx = exportCanvas.getContext('2d');
+        ectx.imageSmoothingEnabled = true;
+        ectx.imageSmoothingQuality = 'high';
+        drawDetectionsAndPolygonOnCtx(ectx, img, item, scale);
+
+        return new Promise((resolve, reject) => {
+            exportCanvas.toBlob(
+                blob => (blob ? resolve(blob) : reject(new Error('枠付き画像の生成に失敗しました'))),
+                'image/jpeg',
+                0.90
+            );
+        });
+    }
+
+    async function exportAnnotatedZip() {
+        if (isBusy) return;
+        if (typeof JSZip === 'undefined') {
+            alert('ZIPライブラリ（./lib/jszip.min.js）が読み込まれていません。');
+            return;
+        }
+        const targets = items.filter(it => it.status === 'done');
+        if (targets.length === 0) return;
+
+        isBusy = true;
+        updateActionButtons();
+        progressTrack.style.display = 'block';
+        progressFill.style.width = '0%';
+
+        try {
+            const zip = new JSZip();
+            const usedNames = new Set();
+
+            for (let i = 0; i < targets.length; i++) {
+                const item = targets[i];
+                setStatus(`📦 枠付きZIPを作成中... (${i + 1}/${targets.length}枚) : ${item.filename}`, '#6a1b9a');
+                const img = await loadImageFromFile(item.file);
+                const blob = await createAnnotatedBlobForZip(img, item);
+
+                let outName = `${item.baseName}_${item.counts.total}本.jpg`;
+                let seq = 2;
+                while (usedNames.has(outName)) {
+                    outName = `${item.baseName}_${item.counts.total}本_${seq}.jpg`;
+                    seq++;
+                }
+                usedNames.add(outName);
+                zip.file(outName, blob, { compression: 'STORE' });
+
+                progressFill.style.width = `${Math.round(((i + 1) / targets.length) * 75)}%`;
+                await yieldUI();
+            }
+
+            setStatus('📦 ZIPファイルを書き出し中...', '#6a1b9a');
+            const zipBlob = await zip.generateAsync(
+                { type: 'blob', compression: 'STORE' },
+                meta => { progressFill.style.width = `${75 + Math.round(meta.percent * 0.25)}%`; }
+            );
+
+            const zipName = `樹頂検知_枠付き_${getTimestampTag()}.zip`;
+            const url = URL.createObjectURL(zipBlob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = zipName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+            const sizeMb = (zipBlob.size / (1024 * 1024)).toFixed(1);
+            setStatus(`📦 枠付き画像 ${targets.length}枚をZIP保存しました（${zipName} / ${sizeMb}MB）`, '#2e7d32');
+        } catch (err) {
+            console.error(err);
+            alert('ZIP作成エラー: ' + err.message);
+            setStatus('ZIP作成エラー: ' + err.message, '#d32f2f');
+        } finally {
+            progressTrack.style.display = 'none';
+            isBusy = false;
+            updateActionButtons();
+        }
+    }
+
+    function resetAll() {
+        if (isBusy) return;
+        items = [];
+        activeIdx = -1;
+        currentImg = null;
+        isSelectionMode = false;
+        mousePos = null;
+        updatePolygonModeButton();
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        viewerTitle.textContent = 'プレビュー待機中';
+        gallery.innerHTML = '';
+        batchPanel.style.display = 'none';
+        updateCountsDisplay();
+        renderHistory();
+        updateActionButtons();
+        setStatus('データをクリアしました。新しい空撮写真を選択してください。', '#1565c0');
+    }
+
+    // ============================================================
+    // 多角形モード（現在表示中の写真へ個別適用）
+    // ============================================================
+    function updatePolygonModeButton() {
         if (isSelectionMode) {
             btnMode.innerText = '⬡ 多角形モード: ON';
             btnMode.classList.remove('btn-warning');
@@ -1197,12 +1956,27 @@
         }
     }
 
+    function toggleMode() {
+        if (activeIdx < 0 || !items[activeIdx]) return;
+        isSelectionMode = !isSelectionMode;
+        mousePos = null;
+        updatePolygonModeButton();
+        drawCanvas();
+    }
+
     function resetSelection() {
-        polygonPoints = [];
-        isPolygonClosed = false;
+        if (activeIdx < 0 || !items[activeIdx]) return;
+        const item = items[activeIdx];
+        item.polygonPoints = [];
+        item.isPolygonClosed = false;
         mousePos = null;
         drawCanvas();
-        updateCounts();
+        updateCountsDisplay();
+        if (currentImg && item.status === 'done') {
+            item.annotatedThumbUrl = createThumbDataUrl(currentImg, item);
+        }
+        updateCardElement(activeIdx);
+        updateBatchSummary();
     }
 
     function getMousePos(e) {
@@ -1234,31 +2008,39 @@
     }
 
     canvas.addEventListener('click', (e) => {
-        if (!isSelectionMode || !imgElement.src) return;
+        if (!isSelectionMode || !currentImg || activeIdx < 0 || !items[activeIdx] || isBusy) return;
+        const item = items[activeIdx];
         const pt = getMousePos(e);
 
-        if (isPolygonClosed) {
-            polygonPoints = [pt];
-            isPolygonClosed = false;
+        if (item.isPolygonClosed) {
+            item.polygonPoints = [pt];
+            item.isPolygonClosed = false;
         } else {
-            if (polygonPoints.length >= 3) {
-                const dx = pt.x - polygonPoints[0].x;
-                const dy = pt.y - polygonPoints[0].y;
+            if (item.polygonPoints.length >= 3) {
+                const dx = pt.x - item.polygonPoints[0].x;
+                const dy = pt.y - item.polygonPoints[0].y;
                 const hitRadius = 30 * (canvas.width / canvas.getBoundingClientRect().width);
                 if (Math.sqrt(dx * dx + dy * dy) < hitRadius) {
-                    isPolygonClosed = true;
+                    item.isPolygonClosed = true;
                     drawCanvas();
-                    updateCounts();
+                    updateCountsDisplay();
+                    if (item.status === 'done') {
+                        item.annotatedThumbUrl = createThumbDataUrl(currentImg, item);
+                    }
+                    updateCardElement(activeIdx);
+                    updateBatchSummary();
                     return;
                 }
             }
-            polygonPoints.push(pt);
+            item.polygonPoints.push(pt);
         }
         drawCanvas();
     });
 
     canvas.addEventListener('mousemove', (e) => {
-        if (!isSelectionMode || isPolygonClosed || polygonPoints.length === 0) return;
+        if (!isSelectionMode || activeIdx < 0 || !items[activeIdx]) return;
+        const item = items[activeIdx];
+        if (item.isPolygonClosed || item.polygonPoints.length === 0) return;
         mousePos = getMousePos(e);
         drawCanvas();
     });
