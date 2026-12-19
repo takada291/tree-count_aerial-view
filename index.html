@@ -121,6 +121,7 @@
         .btn-purple { background: #6a1b9a; color: white; }
         .btn-orange { background: #ef6c00; color: white; }
         .btn-danger { background: #c62828; color: white; }
+        .btn-live { background: #d81b60; color: white; }
         .btn:disabled { background: #bdbdbd !important; cursor: not-allowed; }
 
         .controls { display: flex; gap: 8px; margin-bottom: 8px; }
@@ -167,9 +168,10 @@
         .nav-btns {
             display: flex;
             gap: 6px;
+            flex-wrap: wrap;
         }
         .nav-btn {
-            padding: 5px 10px;
+            padding: 6px 10px;
             border: 1px solid #a5d6a7;
             border-radius: 6px;
             background: #f1f8e9;
@@ -183,6 +185,54 @@
             color: #9e9e9e;
             border-color: #cfd8dc;
             cursor: not-allowed;
+        }
+        .nav-btn-capture {
+            background: #2e7d32;
+            color: #fff;
+            border-color: #1b5e20;
+        }
+        .nav-btn-stop {
+            background: #c62828;
+            color: #fff;
+            border-color: #8e0000;
+        }
+
+        /* ライブ中の補助バー（スマホで見やすい本数表示） */
+        .live-hud-bar {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+            background: #1b5e20;
+            color: #fff;
+            padding: 8px 12px;
+            border-radius: 8px;
+            margin-bottom: 8px;
+            font-weight: bold;
+        }
+        .live-hud-main {
+            font-size: 1.08rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .live-dot {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #ff5252;
+            animation: liveBlink 1.1s infinite;
+        }
+        @keyframes liveBlink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.25; }
+        }
+        .live-hud-sub {
+            font-size: 0.82rem;
+            color: #c8e6c9;
         }
 
         #canvas-container {
@@ -405,10 +455,10 @@
 
 <div class="card">
     <div class="header-area">
-        <h2>🌲 樹頂検知アプリ <span class="ver-badge">YOLOX-S V3.1 一括対応</span></h2>
+        <h2>🌲 樹頂検知アプリ <span class="ver-badge">YOLOX-S V3.2 リアルタイム対応</span></h2>
         <span id="backendBadge" class="engine-badge">エンジン待機中</span>
     </div>
-    <div id="statusMsg" class="status-line">空撮写真を選択（複数枚可）し、検知ボタンを押してください（完全ローカル動作・WebGPU高速化対応）</div>
+    <div id="statusMsg" class="status-line">空撮写真を選択（複数枚可）するか、リアルタイムカメラを開始してください（完全ローカル動作・WebGPU高速化対応）</div>
     <div id="progressTrack" class="progress-track">
         <div id="progressFill" class="progress-fill"></div>
     </div>
@@ -419,15 +469,31 @@
         <div class="card" style="margin-bottom:0; height:100%; display:flex; flex-direction:column;">
             <div class="viewer-topbar">
                 <span id="viewerTitle" class="viewer-title">プレビュー待機中</span>
-                <div class="nav-btns">
+                <div class="nav-btns" id="stillNavBtns">
                     <button id="btnPrevImg" class="nav-btn" onclick="stepActiveImage(-1)" disabled>◀ 前の写真</button>
                     <button id="btnNextImg" class="nav-btn" onclick="stepActiveImage(1)" disabled>次の写真 ▶</button>
                 </div>
+                <div class="nav-btns" id="liveNavBtns" style="display:none;">
+                    <button id="btnLiveCapture" class="nav-btn nav-btn-capture" onclick="captureLiveFrameToList()">📸 この瞬間を取り込む</button>
+                    <button id="btnLiveStopTop" class="nav-btn nav-btn-stop" onclick="stopLiveCamera()">⏹ 停止</button>
+                </div>
             </div>
+
+            <!-- リアルタイム稼働時の本数HUD -->
+            <div id="liveHudBar" class="live-hud-bar">
+                <div class="live-hud-main">
+                    <span class="live-dot"></span>
+                    <span>LIVE 合計: <span id="liveHudTotal">0</span>本</span>
+                </div>
+                <div class="live-hud-sub" id="liveHudDetail">s:0 / r:0 / w:0 ｜ 待機中...</div>
+            </div>
+
             <div id="modeMessage" class="mode-text" style="display:none;">画像をクリックして頂点を追加し、始点をクリックして囲みを閉じます（この写真に個別保存されます）</div>
             <div id="canvas-container" style="flex-grow:1;">
                 <canvas id="viewCanvas"></canvas>
             </div>
+            <!-- カメラ映像取得用の非表示video要素（iPhone Safari対応でplaysinline muted必須） -->
+            <video id="liveVideo" autoplay playsinline muted style="display:none;"></video>
         </div>
     </div>
 
@@ -438,22 +504,24 @@
                 <input type="file" id="imageInput" accept="image/jpeg,image/png,image/webp,image/*" multiple style="display:none;" onchange="handleFilesSelected(event)">
             </label>
 
+            <button class="btn btn-live" id="btnToggleLive" onclick="toggleLiveCamera()">📹 リアルタイムカメラ開始</button>
+
             <button class="btn btn-teal" id="btnLoadModel" onclick="handleLoadModelClick()">📥 認識モデル事前読込</button>
 
             <div class="input-group">
-                <label for="inferModeSelect">🧩 推論モード（分割・バースト）</label>
+                <label for="inferModeSelect">🧩 推論モード（分割・バースト ※ライブ中も切替可）</label>
                 <select id="inferModeSelect" onchange="updateModeHint()">
                     <option value="tile2x2_flip" selected>2×2 分割＋反転バースト（計10回・推奨）</option>
                     <option value="tile2x2">2×2 分割タイル（全体＋4分割＝計5回）</option>
                     <option value="tile3x3">3×3 超高精細タイル（全体＋9分割＝計10回）</option>
                     <option value="burst6">6回バースト（全体：反転＋明暗）</option>
-                    <option value="single">標準（全体1回・最速）</option>
+                    <option value="single">標準（全体1回・リアルタイム最速）</option>
                 </select>
-                <div id="modeHint" class="mode-hint">全体＋2×2分割（重なり20%）のすべてに左右反転も加えて計10回推論する高精度モードです。</div>
+                <div id="modeHint" class="mode-hint">全体＋2×2分割（重なり20%）のすべてに左右反転も加えて計10回推論する高精度モードです。リアルタイム時は端末性能に応じて「標準(1回)」や「2×2分割(5回)」へ切り替えてお使いください。</div>
             </div>
 
             <div class="input-group">
-                <label for="thresholdSelect">🎯 検出感度（信頼度しきい値）</label>
+                <label for="thresholdSelect">🎯 検出感度（信頼度しきい値 ※ライブ中も切替可）</label>
                 <select id="thresholdSelect">
                     <option value="0.15" selected>甘め・限界探索 (15%以上・推奨)</option>
                     <option value="0.25">標準バランス (25%以上)</option>
@@ -471,7 +539,7 @@
         </div>
 
         <div class="card">
-            <h3 style="margin-top:0; margin-bottom:8px; font-size: 0.98rem; color:#1b5e20;">📊 表示中写真の検知結果</h3>
+            <h3 style="margin-top:0; margin-bottom:8px; font-size: 0.98rem; color:#1b5e20;" id="resultCardTitle">📊 表示中写真の検知結果</h3>
             <div class="summary-box">
                 <div class="stat stat-s"><span>スギ (s):</span> <span id="countS">0</span></div>
                 <div class="stat stat-r"><span>赤枯 (r):</span> <span id="countR">0</span></div>
@@ -518,7 +586,7 @@
 
 <div class="footer-note">
     ONNX Runtime Web (MIT) / JSZip (MIT) / YOLOX-S Custom Treetop Model (Apache-2.0)<br>
-    ※ 外部CDN非依存・完全ローカル動作。複数枚の解析およびZIP/CSV生成はすべてお使いのブラウザ内で完結します。
+    ※ 外部CDN非依存・完全ローカル動作。オンライン環境で一度モデルを読み込めば、オフラインでもリアルタイム検知・静止画解析・CSV/ZIP生成がブラウザ内で完結します。
 </div>
 
 <script>
@@ -545,7 +613,7 @@
     const CROSS_CLASS_IOU = 0.65;        // 異クラス重複計上防止
     const TILE_OVERLAP_RATIO = 0.20;     // タイル分割の重なり率（20%）
     const MAX_OBJECTS_LIMIT = 5000;      // カウント上限5,000本
-    const ZIP_EXPORT_MAX_SIDE = 2560;    // 一括ZIP保存時の枠付き画像最大辺（画質と容量のバランス）
+    const ZIP_EXPORT_MAX_SIDE = 2560;    // 一括ZIP保存時の枠付き画像最大辺
     // ============================================================
 
     let ortSession = null;
@@ -567,12 +635,26 @@
     let isBusy = false;
     let stopRequested = false;
 
-    // 多角形編集ステート（現在表示中のアイテムと同期）
+    // リアルタイムカメラ管理ステート
+    let isLiveRunning = false;
+    let liveStream = null;
+    let liveRafId = null;
+    let liveLoopPromise = null;
+    let liveSnapCanvas = null;
+    let livePredictions = [];
+    let liveCounts = { s: 0, r: 0, w: 0, total: 0 };
+    let liveLastSec = '0.00';
+    let liveLastModeLabel = '';
+    let liveLastThrPct = 15;
+
+    // 多角形編集ステート
     let isSelectionMode = false;
     let mousePos = null;
 
     const canvas = document.getElementById('viewCanvas');
     const ctx = canvas.getContext('2d');
+    const liveVideo = document.getElementById('liveVideo');
+    const btnToggleLive = document.getElementById('btnToggleLive');
     const btnRunAll = document.getElementById('btnRunAll');
     const btnRunSingle = document.getElementById('btnRunSingle');
     const btnStop = document.getElementById('btnStop');
@@ -585,6 +667,12 @@
     const btnExportZip = document.getElementById('btnExportZip');
     const btnPrevImg = document.getElementById('btnPrevImg');
     const btnNextImg = document.getElementById('btnNextImg');
+    const stillNavBtns = document.getElementById('stillNavBtns');
+    const liveNavBtns = document.getElementById('liveNavBtns');
+    const liveHudBar = document.getElementById('liveHudBar');
+    const liveHudTotal = document.getElementById('liveHudTotal');
+    const liveHudDetail = document.getElementById('liveHudDetail');
+    const resultCardTitle = document.getElementById('resultCardTitle');
     const viewerTitle = document.getElementById('viewerTitle');
     const statusMsg = document.getElementById('statusMsg');
     const backendBadge = document.getElementById('backendBadge');
@@ -595,11 +683,11 @@
     const gallery = document.getElementById('gallery');
 
     const MODE_DESCRIPTIONS = {
-        tile2x2_flip: '全体＋2×2分割（重なり20%）のすべてに左右反転も加えて計10回推論する高精度モードです。',
-        tile2x2: '画像を重なり20%で2×2分割して拡大推論し、遠景の小さな樹頂まで拾い上げます。',
+        tile2x2_flip: '全体＋2×2分割（重なり20%）のすべてに左右反転も加えて計10回推論する高精度モードです。リアルタイム時は端末性能に応じて「標準(1回)」や「2×2分割(5回)」へ切り替えてお使いください。',
+        tile2x2: '画像を重なり20%で2×2分割して拡大推論（計5回）。高精度とリアルタイム性のバランスが良いモードです。',
         tile3x3: '画像を重なり20%で3×3（9分割）＋全体で計10回推論。高高度の広域空撮に最適です。',
         burst6: '全体画像に反転・明(130%)・暗(70%)の6パターンを適用します（従来V2.8方式）。',
-        single: '全体画像を1回だけ推論します。処理最速で比較の基準になります。'
+        single: '全体画像を1回だけ推論します。処理最速でリアルタイムカメラでの滑らかなカウントに最適です。'
     };
 
     const MODE_SHORT_LABELS = {
@@ -648,8 +736,8 @@
         btnLoadModel.disabled = false;
     }
 
-    function yieldUI() {
-        return new Promise(r => setTimeout(r, 12));
+    function yieldUI(ms = 12) {
+        return new Promise(r => setTimeout(r, ms));
     }
 
     function isHeicFile(filename) {
@@ -659,8 +747,8 @@
     function getTimestampTag() {
         const now = new Date();
         const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-        const hm = `${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-        return `${ymd}-${hm}`;
+        const hms = `${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
+        return `${ymd}-${hms}`;
     }
 
     function escapeHtml(str) {
@@ -795,7 +883,7 @@
     }
 
     async function handleLoadModelClick() {
-        if (isBusy) return;
+        if (isBusy || isLiveRunning) return;
         isBusy = true;
         btnLoadModel.disabled = true;
         btnLoadModel.textContent = '⏳ 結合・読込中...';
@@ -806,7 +894,7 @@
             const sec = ((performance.now() - t0) / 1000).toFixed(2);
             const label = activeBackend === 'webgpu' ? '⚡ WebGPU' : '🐢 WASM';
             const reasonNote = (activeBackend === 'wasm' && fallbackReason) ? ` ※WebGPU切替理由: ${fallbackReason}` : '';
-            setStatus(`✅ YOLOX-S 樹頂検知モデルの準備完了（${sec}秒 / ${label}）${reasonNote}`, '#2e7d32');
+            setStatus(`✅ YOLOX-S 樹頂検知モデルの準備完了（${sec}秒 / ${label}）このままオフラインでも動作します。${reasonNote}`, '#2e7d32');
         } catch (err) {
             console.error(err);
             alert('モデル読込失敗: ' + err.message);
@@ -815,7 +903,373 @@
             btnLoadModel.textContent = '📥 認識モデル事前読込';
         } finally {
             isBusy = false;
+            updateActionButtons();
         }
+    }
+
+    // ============================================================
+    // 📹 リアルタイムカメラモード（現在の画角を連続カウント）
+    // ============================================================
+    async function toggleLiveCamera() {
+        if (isLiveRunning) {
+            await stopLiveCamera();
+        } else {
+            await startLiveCamera();
+        }
+    }
+
+    async function startLiveCamera() {
+        if (isBusy || isLiveRunning) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            alert('このブラウザではカメラ機能を利用できません（HTTPS環境でお試しください）。');
+            return;
+        }
+
+        // 多角形モードがONなら解除
+        if (isSelectionMode) {
+            isSelectionMode = false;
+            mousePos = null;
+            updatePolygonModeButton();
+        }
+
+        isBusy = true;
+        btnToggleLive.disabled = true;
+        btnToggleLive.textContent = '⏳ カメラ・モデル準備中...';
+        updateActionButtons();
+
+        try {
+            if (!ortSession) {
+                setStatus('リアルタイム開始のためYOLOX-Sモデルを初期化中...', '#1565c0');
+                await ensureOnnxSession();
+            }
+
+            setStatus('カメラを起動しています...', '#1565c0');
+            try {
+                liveStream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: { ideal: 'environment' },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                });
+            } catch (envErr) {
+                // PCなど背面カメラ非対応端末は既定カメラへフォールバック
+                liveStream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+                    audio: false
+                });
+            }
+
+            liveVideo.srcObject = liveStream;
+            await liveVideo.play();
+
+            // 映像の縦横サイズ確定を待機
+            for (let retry = 0; retry < 40; retry++) {
+                if (liveVideo.videoWidth > 0 && liveVideo.videoHeight > 0) break;
+                await yieldUI(50);
+            }
+            if (!liveVideo.videoWidth || !liveVideo.videoHeight) {
+                throw new Error('カメラ映像のサイズを取得できませんでした。');
+            }
+
+            canvas.width = liveVideo.videoWidth;
+            canvas.height = liveVideo.videoHeight;
+
+            if (!liveSnapCanvas) liveSnapCanvas = document.createElement('canvas');
+            liveSnapCanvas.width = liveVideo.videoWidth;
+            liveSnapCanvas.height = liveVideo.videoHeight;
+
+            livePredictions = [];
+            liveCounts = { s: 0, r: 0, w: 0, total: 0 };
+            liveLastSec = '0.00';
+
+            isLiveRunning = true;
+            isBusy = false;
+
+            stillNavBtns.style.display = 'none';
+            liveNavBtns.style.display = 'flex';
+            liveHudBar.style.display = 'flex';
+            resultCardTitle.textContent = '📊 リアルタイム検知結果（現在の画角）';
+            viewerTitle.textContent = `🔴 LIVEカメラ (${liveVideo.videoWidth}×${liveVideo.videoHeight}px)`;
+            btnToggleLive.textContent = '⏹ リアルタイムカメラ停止';
+            btnToggleLive.classList.remove('btn-live');
+            btnToggleLive.classList.add('btn-danger');
+            btnToggleLive.disabled = false;
+
+            updateActionButtons();
+            setStatus('🔴 リアルタイム樹頂カウント稼働中（推論モード・感度はそのまま変更できます）', '#d81b60');
+
+            // 描画ループと非同期推論ループを並列稼働
+            liveRafId = requestAnimationFrame(renderLiveFrame);
+            liveLoopPromise = runLiveInferenceLoop();
+        } catch (err) {
+            console.error('カメラ起動エラー:', err);
+            if (liveStream) {
+                liveStream.getTracks().forEach(t => t.stop());
+                liveStream = null;
+            }
+            isLiveRunning = false;
+            isBusy = false;
+            alert('カメラ起動に失敗しました: ' + err.message);
+            setStatus('カメラ起動エラー: ' + err.message, '#d32f2f');
+            btnToggleLive.textContent = '📹 リアルタイムカメラ開始';
+            btnToggleLive.classList.remove('btn-danger');
+            btnToggleLive.classList.add('btn-live');
+            btnToggleLive.disabled = false;
+            updateActionButtons();
+        }
+    }
+
+    async function stopLiveCamera(restoreActiveStill = true) {
+        if (!isLiveRunning && !liveStream) return;
+
+        isLiveRunning = false;
+        btnToggleLive.disabled = true;
+        btnToggleLive.textContent = '⏳ 停止処理中...';
+
+        if (liveRafId) {
+            cancelAnimationFrame(liveRafId);
+            liveRafId = null;
+        }
+
+        // 実行中の推論が完了するのを待ってからリソース解放（ONNXセッション競合防止）
+        if (liveLoopPromise) {
+            try {
+                await liveLoopPromise;
+            } catch (e) {
+                console.warn('Live loop stop warn:', e);
+            }
+            liveLoopPromise = null;
+        }
+
+        if (liveStream) {
+            liveStream.getTracks().forEach(t => t.stop());
+            liveStream = null;
+        }
+        liveVideo.srcObject = null;
+
+        stillNavBtns.style.display = 'flex';
+        liveNavBtns.style.display = 'none';
+        liveHudBar.style.display = 'none';
+        resultCardTitle.textContent = '📊 表示中写真の検知結果';
+
+        btnToggleLive.textContent = '📹 リアルタイムカメラ開始';
+        btnToggleLive.classList.remove('btn-danger');
+        btnToggleLive.classList.add('btn-live');
+        btnToggleLive.disabled = false;
+
+        if (restoreActiveStill) {
+            if (activeIdx >= 0 && items[activeIdx]) {
+                await selectActiveImage(activeIdx);
+            } else {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                viewerTitle.textContent = 'プレビュー待機中';
+                updateCountsDisplay();
+            }
+            setStatus('リアルタイムカメラを停止しました。', '#1565c0');
+        }
+        updateActionButtons();
+    }
+
+    // 映像を滑らかに描きながら最新の検出枠を重ねる描画ループ
+    function renderLiveFrame() {
+        if (!isLiveRunning) return;
+
+        if (liveVideo.readyState >= 2 && liveVideo.videoWidth > 0) {
+            if (canvas.width !== liveVideo.videoWidth || canvas.height !== liveVideo.videoHeight) {
+                canvas.width = liveVideo.videoWidth;
+                canvas.height = liveVideo.videoHeight;
+            }
+            ctx.drawImage(liveVideo, 0, 0, canvas.width, canvas.height);
+
+            // 最新の検出枠を描画
+            const w = canvas.width;
+            const fontSize = Math.max(12, Math.round(w / 62));
+            ctx.font = `bold ${fontSize}px Arial`;
+            ctx.lineWidth = Math.max(2, w / 480);
+
+            for (let i = 0; i < livePredictions.length; i++) {
+                const p = livePredictions[i];
+                const boxColor = getColorForClass(p.class);
+                const x = p.x - p.width / 2;
+                const y = p.y - p.height / 2;
+
+                ctx.strokeStyle = boxColor;
+                ctx.strokeRect(x, y, p.width, p.height);
+
+                const text = p.class;
+                const tw = ctx.measureText(text).width;
+                const labelY = (y - fontSize - 4 >= 0) ? (y - fontSize - 4) : y;
+                ctx.fillStyle = boxColor;
+                ctx.fillRect(x, labelY, tw + 4, fontSize + 4);
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(text, x + 2, labelY + fontSize);
+            }
+
+            // キャンバス左上にコンパクトなリアルタイムHUDを重ね描画
+            const hudFont = Math.max(16, Math.round(w / 46));
+            ctx.font = `bold ${hudFont}px sans-serif`;
+            const epShort = activeBackend === 'webgpu' ? 'GPU' : 'WASM';
+            const hudText = `LIVE  計 ${liveCounts.total}本 (s:${liveCounts.s} r:${liveCounts.r} w:${liveCounts.w})  ${liveLastSec}s/${epShort}`;
+            const hudW = ctx.measureText(hudText).width + 22;
+            const hudH = hudFont + 16;
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+            ctx.fillRect(10, 10, hudW, hudH);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(hudText, 20, 10 + hudFont + 2);
+        }
+
+        liveRafId = requestAnimationFrame(renderLiveFrame);
+    }
+
+    // 1フレームをスナップショット固定して推論し続ける直列ループ
+    async function runLiveInferenceLoop() {
+        while (isLiveRunning) {
+            if (liveVideo.readyState < 2 || !liveVideo.videoWidth) {
+                await yieldUI(40);
+                continue;
+            }
+
+            const mode = document.getElementById('inferModeSelect').value;
+            const confThreshold = parseFloat(document.getElementById('thresholdSelect').value) || 0.15;
+
+            const vw = liveVideo.videoWidth;
+            const vh = liveVideo.videoHeight;
+            if (liveSnapCanvas.width !== vw || liveSnapCanvas.height !== vh) {
+                liveSnapCanvas.width = vw;
+                liveSnapCanvas.height = vh;
+            }
+            const sctx = liveSnapCanvas.getContext('2d');
+            sctx.drawImage(liveVideo, 0, 0, vw, vh);
+
+            const tasks = buildInferenceTasks(mode, vw, vh);
+            const tStart = performance.now();
+            let merged = [];
+            let aborted = false;
+
+            try {
+                for (let t = 0; t < tasks.length; t++) {
+                    if (!isLiveRunning) {
+                        aborted = true;
+                        break;
+                    }
+                    const task = tasks[t];
+                    const passPreds = await runInferenceOnCrop(
+                        liveSnapCanvas,
+                        task.crop,
+                        task.flip,
+                        task.brightness,
+                        confThreshold
+                    );
+                    merged = (t === 0) ? passPreds : mergePredictions(merged, passPreds);
+                }
+            } catch (err) {
+                console.error('リアルタイム推論エラー:', err);
+                setStatus('リアルタイム推論エラー: ' + err.message, '#d32f2f');
+                await yieldUI(250);
+                continue;
+            }
+
+            if (aborted || !isLiveRunning) break;
+
+            const sec = ((performance.now() - tStart) / 1000).toFixed(2);
+            let s = 0, r = 0, w = 0;
+            for (let i = 0; i < merged.length; i++) {
+                const c = merged[i].class;
+                if (c === 's') s++;
+                else if (c === 'r') r++;
+                else if (c === 'w') w++;
+            }
+
+            livePredictions = merged;
+            liveCounts = { s, r, w, total: s + r + w };
+            liveLastSec = sec;
+            liveLastModeLabel = MODE_SHORT_LABELS[mode] || mode;
+            liveLastThrPct = Math.round(confThreshold * 100);
+
+            // HUD・結果カードを更新
+            const epShort = activeBackend === 'webgpu' ? 'GPU' : 'WASM';
+            liveHudTotal.textContent = liveCounts.total;
+            liveHudDetail.textContent = `s:${s} / r:${r} / w:${w} ｜ ${liveLastModeLabel} (${sec}s / ${epShort})`;
+
+            document.getElementById('countS').innerText = s;
+            document.getElementById('countR').innerText = r;
+            document.getElementById('countW').innerText = w;
+            document.getElementById('countTotal').innerText = liveCounts.total;
+
+            // UI操作の応答性を保つためのわずかなウェイト
+            await yieldUI(30);
+        }
+    }
+
+    // リアルタイム映像の「今この瞬間」を静止画アイテムとして取り込み、多角形や保存へ引き継ぐ
+    async function captureLiveFrameToList() {
+        if (!isLiveRunning || !liveSnapCanvas || !liveSnapCanvas.width) return;
+
+        // 最新のカメラ映像＋直近の推論結果をスナップショットとして確保
+        const capturedPreds = livePredictions.map(p => ({ ...p }));
+        const capturedCounts = { ...liveCounts };
+        const capturedSec = liveLastSec;
+        const capturedMode = liveLastModeLabel || (MODE_SHORT_LABELS[document.getElementById('inferModeSelect').value] || '');
+        const capturedThr = liveLastThrPct;
+        const capturedEp = activeBackend === 'webgpu' ? 'GPU' : 'WASM';
+
+        const snapBlob = await new Promise(resolve => liveSnapCanvas.toBlob(resolve, 'image/jpeg', 0.92));
+        if (!snapBlob) {
+            alert('スナップショットの作成に失敗しました。');
+            return;
+        }
+
+        const stamp = getTimestampTag();
+        const filename = `LIVE_${stamp}.jpg`;
+        const file = new File([snapBlob], filename, { type: 'image/jpeg' });
+
+        await stopLiveCamera(false);
+
+        const img = await loadImageFromFile(file);
+        const newIdx = items.length;
+        const newItem = {
+            id: newIdx,
+            file,
+            filename,
+            baseName: `LIVE_${stamp}`,
+            width: img.width,
+            height: img.height,
+            thumbUrl: '',
+            annotatedThumbUrl: '',
+            predictions: capturedPreds,
+            polygonPoints: [],
+            isPolygonClosed: false,
+            counts: capturedCounts,
+            status: 'done',
+            errorMsg: '',
+            lastModeLabel: capturedMode,
+            lastThrPct: capturedThr,
+            lastSec: capturedSec,
+            lastEp: capturedEp,
+            history: [{
+                modeLabel: capturedMode,
+                thrPct: capturedThr,
+                sec: capturedSec,
+                ep: capturedEp,
+                s: capturedCounts.s,
+                r: capturedCounts.r,
+                w: capturedCounts.w,
+                total: capturedCounts.total
+            }]
+        };
+        newItem.thumbUrl = createThumbDataUrl(img, { ...newItem, predictions: [] });
+        newItem.annotatedThumbUrl = createThumbDataUrl(img, newItem);
+
+        items.push(newItem);
+        batchPanel.style.display = 'block';
+        renderGallery();
+        await selectActiveImage(newIdx, img);
+        updateBatchSummary();
+        updateActionButtons();
+
+        setStatus(`📸 ライブ映像を取り込みました（${filename} / 合計 ${capturedCounts.total}本）。多角形絞り込みや別モード再解析・保存が可能です。`, '#2e7d32');
     }
 
     // ============================================================
@@ -888,6 +1342,10 @@
         event.target.value = '';
         if (files.length === 0) return;
 
+        if (isLiveRunning) {
+            await stopLiveCamera(false);
+        }
+
         files.sort((a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
 
         items = files.map((file, idx) => ({
@@ -903,7 +1361,7 @@
             polygonPoints: [],
             isPolygonClosed: false,
             counts: { s: 0, r: 0, w: 0, total: 0 },
-            status: 'waiting', // 'waiting' | 'running' | 'done' | 'error'
+            status: 'waiting',
             errorMsg: '',
             lastModeLabel: '',
             lastThrPct: 0,
@@ -1007,7 +1465,7 @@
     }
 
     async function stepActiveImage(delta) {
-        if (isBusy || items.length <= 1) return;
+        if (isBusy || isLiveRunning || items.length <= 1) return;
         let next = activeIdx + delta;
         while (next >= 0 && next < items.length && items[next].status === 'error') {
             next += delta;
@@ -1023,27 +1481,32 @@
         const activeItem = (activeIdx >= 0 && items[activeIdx]) ? items[activeIdx] : null;
         const hasActiveValid = !!(activeItem && activeItem.status !== 'error');
 
-        btnRunAll.disabled = isBusy || validCount === 0;
+        btnToggleLive.disabled = isBusy;
+        if (!ortSession) {
+            btnLoadModel.disabled = isBusy || isLiveRunning;
+        }
+
+        btnRunAll.disabled = isBusy || isLiveRunning || validCount === 0;
         btnRunAll.textContent = validCount > 1
             ? `⚡ 一括AI検知スタート (${validCount}枚)`
             : '⚡ 内蔵AI検知スタート';
 
-        btnRunSingle.disabled = isBusy || !hasActiveValid;
+        btnRunSingle.disabled = isBusy || isLiveRunning || !hasActiveValid;
         btnStop.style.display = isBusy ? 'block' : 'none';
         btnStop.disabled = !isBusy || stopRequested;
-        btnClearAll.disabled = isBusy;
-        document.getElementById('imageInput').disabled = isBusy;
+        btnClearAll.disabled = isBusy || isLiveRunning;
+        document.getElementById('imageInput').disabled = isBusy || isLiveRunning;
 
-        btnMode.disabled = isBusy || !hasActiveValid;
-        btnResetPoly.disabled = isBusy || !hasActiveValid;
-        btnSaveImg.disabled = isBusy || !hasActiveValid || activeItem.status !== 'done';
+        btnMode.disabled = isBusy || isLiveRunning || !hasActiveValid;
+        btnResetPoly.disabled = isBusy || isLiveRunning || !hasActiveValid;
+        btnSaveImg.disabled = isBusy || isLiveRunning || !hasActiveValid || activeItem.status !== 'done';
 
-        btnExportCsv.disabled = isBusy || doneCount === 0;
-        btnExportZip.disabled = isBusy || doneCount === 0;
+        btnExportCsv.disabled = isBusy || isLiveRunning || doneCount === 0;
+        btnExportZip.disabled = isBusy || isLiveRunning || doneCount === 0;
         btnExportZip.textContent = doneCount > 0 ? `📦 枠付き一括ZIP (${doneCount}枚)` : '📦 枠付き一括ZIP';
 
-        btnPrevImg.disabled = isBusy || activeIdx <= 0;
-        btnNextImg.disabled = isBusy || activeIdx < 0 || activeIdx >= items.length - 1;
+        btnPrevImg.disabled = isBusy || isLiveRunning || activeIdx <= 0;
+        btnNextImg.disabled = isBusy || isLiveRunning || activeIdx < 0 || activeIdx >= items.length - 1;
     }
 
     function requestStopBatch() {
@@ -1413,7 +1876,6 @@
         });
         if (item.history.length > 10) item.history.pop();
 
-        // メインキャンバスへ最新結果を即時表示
         await selectActiveImage(idx, img);
         updateBatchSummary();
         return { elapsedSec, counts };
@@ -1423,7 +1885,7 @@
     // 一括AI検知（全写真直列処理）
     // ============================================================
     async function runBatchDetection() {
-        if (isBusy || items.length === 0) return;
+        if (isBusy || isLiveRunning || items.length === 0) return;
 
         const targetIndices = items
             .map((it, idx) => (it.status !== 'error' ? idx : -1))
@@ -1495,9 +1957,8 @@
         }
     }
 
-    // 表示中の1枚だけを実行（別モード・別感度の比較検証用）
     async function runSingleActiveDetection() {
-        if (isBusy || activeIdx < 0 || !items[activeIdx] || items[activeIdx].status === 'error') return;
+        if (isBusy || isLiveRunning || activeIdx < 0 || !items[activeIdx] || items[activeIdx].status === 'error') return;
 
         isBusy = true;
         stopRequested = false;
@@ -1677,7 +2138,7 @@
             card.className = 'thumb-card';
             card.id = `card-${idx}`;
             card.onclick = () => {
-                if (!isBusy && items[idx].status !== 'error') {
+                if (!isBusy && !isLiveRunning && items[idx].status !== 'error') {
                     selectActiveImage(idx);
                 }
             };
@@ -1783,7 +2244,7 @@
     // 出力機能（単枚保存・一括CSV・一括枠付きZIP）
     // ============================================================
     function saveAnnotatedImage() {
-        if (!currentImg || activeIdx < 0 || !items[activeIdx]) return;
+        if (isLiveRunning || !currentImg || activeIdx < 0 || !items[activeIdx]) return;
         const item = items[activeIdx];
         const mode = document.getElementById('inferModeSelect').value;
         canvas.toBlob((blob) => {
@@ -1855,7 +2316,7 @@
     }
 
     async function exportAnnotatedZip() {
-        if (isBusy) return;
+        if (isBusy || isLiveRunning) return;
         if (typeof JSZip === 'undefined') {
             alert('ZIPライブラリ（./lib/jszip.min.js）が読み込まれていません。');
             return;
@@ -1921,7 +2382,7 @@
     }
 
     function resetAll() {
-        if (isBusy) return;
+        if (isBusy || isLiveRunning) return;
         items = [];
         activeIdx = -1;
         currentImg = null;
@@ -1936,11 +2397,11 @@
         updateCountsDisplay();
         renderHistory();
         updateActionButtons();
-        setStatus('データをクリアしました。新しい空撮写真を選択してください。', '#1565c0');
+        setStatus('データをクリアしました。新しい空撮写真を選択するか、リアルタイムカメラを開始してください。', '#1565c0');
     }
 
     // ============================================================
-    // 多角形モード（現在表示中の写真へ個別適用）
+    // 多角形モード（現在表示中の静止画へ個別適用）
     // ============================================================
     function updatePolygonModeButton() {
         if (isSelectionMode) {
@@ -1957,7 +2418,7 @@
     }
 
     function toggleMode() {
-        if (activeIdx < 0 || !items[activeIdx]) return;
+        if (isLiveRunning || activeIdx < 0 || !items[activeIdx]) return;
         isSelectionMode = !isSelectionMode;
         mousePos = null;
         updatePolygonModeButton();
@@ -1965,7 +2426,7 @@
     }
 
     function resetSelection() {
-        if (activeIdx < 0 || !items[activeIdx]) return;
+        if (isLiveRunning || activeIdx < 0 || !items[activeIdx]) return;
         const item = items[activeIdx];
         item.polygonPoints = [];
         item.isPolygonClosed = false;
@@ -2008,7 +2469,7 @@
     }
 
     canvas.addEventListener('click', (e) => {
-        if (!isSelectionMode || !currentImg || activeIdx < 0 || !items[activeIdx] || isBusy) return;
+        if (!isSelectionMode || isLiveRunning || !currentImg || activeIdx < 0 || !items[activeIdx] || isBusy) return;
         const item = items[activeIdx];
         const pt = getMousePos(e);
 
@@ -2038,14 +2499,26 @@
     });
 
     canvas.addEventListener('mousemove', (e) => {
-        if (!isSelectionMode || activeIdx < 0 || !items[activeIdx]) return;
+        if (!isSelectionMode || isLiveRunning || activeIdx < 0 || !items[activeIdx]) return;
         const item = items[activeIdx];
         if (item.isPolygonClosed || item.polygonPoints.length === 0) return;
         mousePos = getMousePos(e);
         drawCanvas();
     });
 
-    // 過去に登録されたService Workerがあれば自動解除する（PCブラウザ用）
+    // ページ非表示・終了時にカメラを安全に解放
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden && isLiveRunning) {
+            stopLiveCamera();
+        }
+    });
+    window.addEventListener('beforeunload', () => {
+        if (liveStream) {
+            liveStream.getTracks().forEach(t => t.stop());
+        }
+    });
+
+    // 過去に登録されたService Workerがあれば自動解除する
     window.addEventListener('load', () => {
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.getRegistrations().then(function(registrations) {
